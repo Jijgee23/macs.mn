@@ -11,6 +11,8 @@ import { CONTENT_TAG, fallbackContent, overlay } from "@/lib/content";
 import { notifySupportStatus, PRIMARY_NOTIFY_EMAIL } from "@/lib/mail";
 import { contactInfoSchema, sectionSchemas, type SectionKey } from "@/content/schema";
 import { fieldLabels } from "@/content/admin-labels";
+import { parseContractTemplate } from "@/lib/contract-template";
+import { sendRenewalContractForm } from "@/lib/mail";
 
 /* ---------- Session ---------- */
 
@@ -159,6 +161,51 @@ export async function saveSection(key: string, payload: string): Promise<SaveRes
   return { ok: true, savedAt: new Date().toISOString() };
 }
 
+const contractTemplateSchema = z.object({
+  companyName: z.string().trim().min(1).max(160),
+  registrationNo: z.string().trim().max(40),
+  address: z.string().trim().max(400),
+  phone: z.string().trim().max(80),
+  email: z.union([z.literal(""), z.email()]).transform((v) => v.toLowerCase()),
+  directorName: z.string().trim().max(160),
+  logoUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
+  stampUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
+  signatureUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
+});
+
+export async function saveContractTemplate(_prev: FormState, formData: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const parsed = contractTemplateSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { error: "Мэдээллийг шалгаад дахин хадгална уу" };
+  await db.contentSection.upsert({
+    where: { key_locale: { key: "contract-template", locale: "all" } },
+    create: { key: "contract-template", locale: "all", data: parsed.data, updatedBy: admin.email },
+    update: { data: parsed.data, updatedBy: admin.email },
+  });
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/renewals");
+  return { ok: true };
+}
+
+export async function sendRenewalContract(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const id = z.string().min(1).safeParse(formData.get("id"));
+  if (!id.success) return { error: "Хүсэлтийн мэдээлэл олдсонгүй" };
+  const [request, storedSettings] = await Promise.all([
+    db.contractRequest.findUnique({ where: { id: id.data } }),
+    db.contentSection.findUnique({ where: { key_locale: { key: "contract-template", locale: "all" } }, select: { data: true } }),
+  ]);
+  if (!request || request.kind !== "RENEWAL") return { error: "Сунгах хүсэлт олдсонгүй" };
+  const settings = parseContractTemplate(storedSettings?.data);
+  try {
+    await sendRenewalContractForm(request, settings);
+    revalidatePath("/admin/renewals");
+    return { ok: true };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Имэйл илгээж чадсангүй" };
+  }
+}
+
 /* ---------- Requests ---------- */
 
 const updateSchema = z.object({
@@ -191,6 +238,7 @@ export async function updateRequest(formData: FormData) {
   } else if (kind === "contract") {
     await db.contractRequest.update({ where: { id }, data });
     revalidatePath("/admin/contracts");
+    revalidatePath("/admin/renewals");
   } else {
     await db.contactMessage.update({ where: { id }, data });
     revalidatePath("/admin/messages");

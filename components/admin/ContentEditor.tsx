@@ -149,6 +149,30 @@ export function ContentEditor({
       );
     }
 
+    if (key === "price" || key === "quarterDiscount" || key === "yearDiscount") {
+      const isPrice = key === "price";
+      const current = Number(getAt(values[locales[0]] as Json, path) ?? 0);
+      return (
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            inputMode={isPrice ? "numeric" : "decimal"}
+            min={0}
+            max={isPrice ? undefined : 100}
+            step={isPrice ? 1 : "any"}
+            value={Number.isFinite(current) ? current : 0}
+            aria-label={labelFor(key)}
+            onChange={(e) => {
+              const n = e.target.value === "" ? 0 : Number(e.target.value);
+              locales.forEach((l) => setLeaf(l, path, n));
+            }}
+            className={`${inputClass} md:max-w-[12rem]`}
+          />
+          <span className="text-sm text-muted">{isPrice ? "₮ / сар / хэрэглэгч" : "%"}</span>
+        </div>
+      );
+    }
+
     if (key === "kind") {
       return (
         <div className={`grid gap-3 ${locales.length > 1 ? "md:grid-cols-2" : ""}`}>
@@ -339,6 +363,7 @@ export function ContentEditor({
       str("appStore") && "iOS",
       str("playStore") && "Android",
       str("href") && "Вэбсайт",
+      typeof item.price === "number" && item.price > 0 && (item.priceHidden === true ? "Үнэ нууц" : `${item.price.toLocaleString("en-US")}₮/сар`),
     ].filter(Boolean) as string[];
     return (
       <div
@@ -455,6 +480,21 @@ export function ContentEditor({
       );
     }
 
+    if (key === "priceHidden") {
+      const on = sample === true;
+      return (
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={on}
+            onChange={(e) => locales.forEach((l) => setLeaf(l, path, e.target.checked))}
+            className="size-4 accent-[#b91c1c]"
+          />
+          {labelFor(key)}
+        </label>
+      );
+    }
+
     if (key === "details") {
       return (
         <div>
@@ -475,7 +515,7 @@ export function ContentEditor({
   return (
     <div>
       {locales.length > 1 && (
-        <div className="sticky top-[7.25rem] z-10 -mx-1 mb-4 hidden grid-cols-2 gap-3 bg-bg/90 px-1 py-2 text-xs font-semibold tracking-wide text-muted uppercase backdrop-blur md:grid">
+        <div className="sticky top-[7.25rem] z-10 lg:top-16 -mx-1 mb-4 hidden grid-cols-2 gap-3 bg-bg/90 px-1 py-2 text-xs font-semibold tracking-wide text-muted uppercase backdrop-blur md:grid">
           <span>MN · {LOCALE_TITLES.mn}</span>
           <span>EN · {LOCALE_TITLES.en}</span>
         </div>

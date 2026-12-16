@@ -1,21 +1,20 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronRight } from "lucide-react";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { adminSections } from "@/content/admin-labels";
-import { dateFormat, Loading } from "@/components/admin/Requests";
+import { Loading, PageHeader, shortDate, TwoLine } from "@/components/admin/Requests";
+import { LinkTable, type LinkRow } from "@/components/admin/LinkTable";
 
 export const metadata: Metadata = { title: "Контент" };
 
 export default function ContentListPage() {
   return (
     <>
-      <h1 className="text-2xl font-bold">Контент</h1>
-      <p className="mt-1 text-sm text-muted">
-        Сайтын текстийг монгол, англи хэлээр засна. Хадгалмагц macs.mn дээр шууд шинэчлэгдэнэ.
-      </p>
+      <PageHeader
+        title="Контент"
+        description="Сайтын текстийг монгол, англи хэлээр засна. Хадгалмагц macs.mn дээр шууд шинэчлэгдэнэ. Мөр дээр дарж засварлагчийг нээнэ."
+      />
       <Suspense fallback={<Loading />}>
         <SectionList />
       </Suspense>
@@ -25,29 +24,39 @@ export default function ContentListPage() {
 
 async function SectionList() {
   await requireAdmin();
-  const rows = await db.contentSection.groupBy({ by: ["key"], _max: { updatedAt: true } });
-  const updated = new Map(rows.map((r) => [r.key, r._max.updatedAt]));
+  const saved = await db.contentSection.findMany({
+    where: { NOT: { updatedBy: "seed" } },
+    orderBy: { updatedAt: "desc" },
+    select: { key: true, updatedAt: true, updatedBy: true },
+  });
+  const last = new Map<string, (typeof saved)[number]>();
+  for (const r of saved) if (!last.has(r.key)) last.set(r.key, r);
+
+  const rows: LinkRow[] = adminSections.map((s) => {
+    const edit = last.get(s.key);
+    return {
+      id: s.key,
+      href: `/admin/content/${s.key}`,
+      label: `${s.title} — засах`,
+      search: `${s.title} ${s.description}`,
+      cells: {
+        section: <TwoLine main={<span className="font-semibold">{s.title}</span>} sub={s.description} />,
+        updated: edit ? <span className="whitespace-nowrap text-muted">{shortDate(edit.updatedAt)}</span> : <span className="rounded-md bg-soft px-2 py-0.5 text-xs text-muted">Анхны текст</span>,
+        by: <span className="text-muted">{edit?.updatedBy ?? "—"}</span>,
+      },
+    };
+  });
 
   return (
-    <ul className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {adminSections.map((s) => {
-        const at = updated.get(s.key);
-        return (
-          <li key={s.key}>
-            <Link
-              href={`/admin/content/${s.key}`}
-              className="group flex h-full items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand"
-            >
-              <div className="flex-1">
-                <p className="font-semibold">{s.title}</p>
-                <p className="mt-1 text-sm text-muted">{s.description}</p>
-                <p className="mt-2 text-xs text-muted">{at ? `Засагдсан: ${dateFormat.format(at)}` : "Анхны текст"}</p>
-              </div>
-              <ChevronRight className="size-4 text-muted group-hover:text-brand" />
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+    <LinkTable
+      rows={rows}
+      empty="Хэсэг алга."
+      searchPlaceholder="Хэсгээр хайх…"
+      columns={[
+        { key: "section", label: "Хэсэг" },
+        { key: "updated", label: "Сүүлд засагдсан" },
+        { key: "by", label: "Засварлагч", className: "hidden md:table-cell" },
+      ]}
+    />
   );
 }

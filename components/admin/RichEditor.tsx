@@ -515,7 +515,7 @@ function Toolbar({
   ];
 
   return (
-    <div className="sticky top-[7.25rem] z-10 rounded-t-xl border-b border-line bg-soft/95 backdrop-blur">
+    <div className="sticky top-[7.25rem] z-10 lg:top-16 rounded-t-xl border-b border-line bg-soft/95 backdrop-blur">
       <div className="flex flex-wrap items-center gap-1 px-2 py-1.5" role="toolbar" aria-label="Форматлах">
         {onPickImages && (
           <select

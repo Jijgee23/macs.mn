@@ -72,6 +72,7 @@ export const sectionSchemas = {
     docs: text,
     quote: text,
     contract: text,
+    renewal: text,
     menu: text,
     mainNav: text,
     mobileNav: text,
@@ -124,6 +125,13 @@ export const sectionSchemas = {
             .refine((v) => v === "" || /^\/media\/[a-z0-9]{20,32}$/.test(v), "Файл зөвхөн админаар оруулсан байна")
             .default(""),
           details: z.string().trim().max(100000, "Тайлбар хэт урт").default(""),
+          /** Monthly price per user in ₮ (0 = not set), used by the contract request form. */
+          price: z.number().int("Үнэ бүхэл тоо байна").min(0, "Үнэ сөрөг байж болохгүй").max(1_000_000_000).default(0),
+          /** Hide the price from the site; the request form then shows no amounts for this product. */
+          priceHidden: z.boolean().default(false),
+          /** Discount in % when paid per quarter / per year instead of monthly. */
+          quarterDiscount: z.number().min(0, "Хямдрал 0–100% байна").max(100, "Хямдрал 0–100% байна").default(0),
+          yearDiscount: z.number().min(0, "Хямдрал 0–100% байна").max(100, "Хямдрал 0–100% байна").default(0),
         }),
       )
       .min(1),

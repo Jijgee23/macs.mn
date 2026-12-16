@@ -3,14 +3,15 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { inquiryLabels } from "@/lib/mail";
-import { ContactLinks, isStatus, Loading, RequestCard, StatusFilter } from "@/components/admin/Requests";
+import { Chips, ContactLinks, DetailList, DetailSection, isStatus, Loading, PageHeader, RequestDetail, shortDate, StatusBadge, StatusFilter, TwoLine } from "@/components/admin/Requests";
+import { DataTable, type TableRow } from "@/components/admin/DataTable";
 
 export const metadata: Metadata = { title: "Үнийн санал" };
 
 export default function QuoteRequestsPage({ searchParams }: PageProps<"/admin/requests">) {
   return (
     <>
-      <h1 className="text-2xl font-bold">Үнийн саналын хүсэлтүүд</h1>
+      <PageHeader title="Үнийн саналын хүсэлтүүд" description="Сайтын «Үнийн санал» маягтаар ирсэн хүсэлтүүд. Мөр дээр дарж дэлгэрэнгүйг нээнэ." />
       <Suspense fallback={<Loading />}>
         <QuoteList searchParams={searchParams} />
       </Suspense>
@@ -29,30 +30,61 @@ async function QuoteList({ searchParams }: { searchParams: PageProps<"/admin/req
     inquiryLabels(),
   ]);
 
+  const rows: TableRow[] = quotes.map((q) => {
+    const title = q.company ?? q.name ?? q.email ?? q.phone ?? "Нэргүй";
+    const products = q.products.map(label.product);
+    return {
+      id: q.id,
+      title,
+      subtitle: q.company ? (q.name ?? undefined) : undefined,
+      badges: <StatusBadge status={q.status} />,
+      unread: q.status === "NEW",
+      search: [title, q.name, q.email, q.phone, q.message, ...products].filter(Boolean).join(" "),
+      cells: {
+        who: <TwoLine main={title} sub={q.company ? q.name : null} />,
+        contact: <TwoLine main={q.email ?? q.phone ?? "—"} sub={q.email ? q.phone : null} />,
+        products: <TwoLine main={products.join(", ") || "—"} />,
+        date: <span className="whitespace-nowrap text-muted">{shortDate(q.createdAt)}</span>,
+        status: <StatusBadge status={q.status} />,
+      },
+      detail: (
+        <RequestDetail kind="quote" item={q}>
+          <DetailSection title="Холбоо барих">
+            <ContactLinks email={q.email} phone={q.phone} />
+            <div className="mt-3">
+              <DetailList rows={[["Нэр", q.name], ["Байгууллага", q.company]]} />
+            </div>
+          </DetailSection>
+          {products.length > 0 && (
+            <DetailSection title="Сонирхсон бүтээгдэхүүн">
+              <Chips items={products} />
+            </DetailSection>
+          )}
+          {q.message && (
+            <DetailSection title="Мессеж">
+              <p className="text-sm whitespace-pre-line">{q.message}</p>
+            </DetailSection>
+          )}
+        </RequestDetail>
+      ),
+    };
+  });
+
   return (
     <>
       <StatusFilter basePath="/admin/requests" filter={filter} counts={counts} />
-      {quotes.length === 0 ? (
-        <p className="mt-10 text-center text-muted">Хүсэлт алга.</p>
-      ) : (
-        <ul className="mt-6 grid gap-4 xl:grid-cols-2">
-          {quotes.map((q) => (
-            <RequestCard key={q.id} kind="quote" item={q} title={q.company ?? q.name ?? q.email ?? q.phone ?? "Нэргүй"} subtitle={q.company ? q.name : null}>
-              <ContactLinks email={q.email} phone={q.phone} />
-              {q.products.length > 0 && (
-                <ul className="mt-3 flex flex-wrap gap-1.5">
-                  {q.products.map((p) => (
-                    <li key={p} className="rounded-md bg-soft px-2 py-0.5 text-xs">
-                      {label.product(p)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {q.message && <p className="mt-3 text-sm whitespace-pre-line">{q.message}</p>}
-            </RequestCard>
-          ))}
-        </ul>
-      )}
+      <DataTable
+        rows={rows}
+        empty="Хүсэлт алга."
+        searchPlaceholder="Нэр, имэйл, бүтээгдэхүүнээр хайх…"
+        columns={[
+          { key: "who", label: "Хүсэлт гаргагч" },
+          { key: "contact", label: "Холбоо барих", className: "hidden md:table-cell" },
+          { key: "products", label: "Бүтээгдэхүүн", className: "hidden lg:table-cell" },
+          { key: "date", label: "Огноо" },
+          { key: "status", label: "Төлөв" },
+        ]}
+      />
     </>
   );
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
-import { dateFormat, Loading } from "@/components/admin/Requests";
+import { dateFormat, Loading, PageHeader } from "@/components/admin/Requests";
 import { AddAdminForm, DeleteAdminButton, SetPasswordForm } from "./forms";
 
 export const metadata: Metadata = { title: "Админ эрхүүд" };
@@ -10,8 +10,7 @@ export const metadata: Metadata = { title: "Админ эрхүүд" };
 export default function UsersPage() {
   return (
     <>
-      <h1 className="text-2xl font-bold">Админ эрхүүд</h1>
-      <p className="mt-1 text-sm text-muted">Админ бүр контент засах, хүсэлт харах, бусад админыг удирдах эрхтэй.</p>
+      <PageHeader title="Админ эрхүүд" description="Админ бүр контент засах, хүсэлт харах, бусад админыг удирдах эрхтэй." />
       <Suspense fallback={<Loading />}>
         <Users />
       </Suspense>

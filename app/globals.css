@@ -18,6 +18,7 @@
   --brand-line: #fecaca;
   --cta: #b91c1c;
   --cta-hover: #991b1b;
+  --sidebar: #111116;
   --ok: #15803d;
   --ok-soft: #f0fdf4;
   --shadow-card: 0 1px 2px rgba(16, 16, 24, 0.04), 0 8px 24px -12px rgba(16, 16, 24, 0.08);
@@ -40,6 +41,7 @@
   --brand-line: #3f1518;
   --cta: #dc2626;
   --cta-hover: #b91c1c;
+  --sidebar: #0c0c0f;
   --ok: #86efac;
   --ok-soft: #0f1f14;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -61,6 +63,7 @@
   --color-brand-line: var(--brand-line);
   --color-cta: var(--cta);
   --color-cta-hover: var(--cta-hover);
+  --color-sidebar: var(--sidebar);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
   --shadow-card: var(--shadow-card);
@@ -167,6 +170,12 @@ section[id] {
   border-radius: 0 0.75rem 0.75rem 0;
   padding: 0.9em 1.2em;
   color: var(--ink);
+}
+
+/* Physical A4 page used by the admin contract preview and renewal email. */
+.contract-sheet {
+  width: 210mm;
+  min-height: 297mm;
 }
 .rich img {
   display: block;

@@ -3,8 +3,9 @@ import type { SupportStatus } from "@prisma/client";
 import { Paperclip } from "lucide-react";
 import { updateSupportRequest } from "@/app/admin/actions";
 import type { SupportUrgency } from "@/content/common";
-import { dateFormat } from "./Requests";
-import { adminButton, adminInput } from "./styles";
+import { DetailSection, dateFormat } from "./Requests";
+import { adminInput } from "./styles";
+import { SubmitButton } from "./SubmitButton";
 
 export const SUPPORT_STATUS_LABELS: Record<SupportStatus, string> = {
   NEW: "Шинэ",
@@ -62,97 +63,74 @@ type Item = {
 const formatSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-/** One customer request: header, body, attachments, and the status / note / reply form. */
-export function SupportCard({
-  item,
-  title,
-  subtitle,
-  badges,
-  children,
-}: {
-  item: Item;
-  title: string;
-  subtitle?: string | null;
-  badges: ReactNode;
-  children: ReactNode;
-}) {
+/** Body of one customer request's drawer: dates, sections, attachments, and the status / note / reply form. */
+export function SupportDetail({ item, children }: { item: Item; children: ReactNode }) {
   return (
-    <li className="rounded-2xl border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">{title}</p>
-          {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {item.locale === "en" && (
-            <span className="rounded-md bg-ink px-1.5 py-0.5 font-semibold text-bg">EN — англиар хариулна</span>
-          )}
-          {badges}
-          <SupportStatusBadge status={item.status} />
-          <time className="text-muted" dateTime={item.createdAt.toISOString()}>
-            {dateFormat.format(item.createdAt)}
-          </time>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <time dateTime={item.createdAt.toISOString()}>Ирсэн: {dateFormat.format(item.createdAt)}</time>
+        {item.locale === "en" && <span className="rounded-md bg-ink px-1.5 py-0.5 font-semibold text-bg">EN — англиар хариулна</span>}
+      </p>
 
       {children}
 
       {item.attachments.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-2 text-sm">
-          {item.attachments.map((a) => (
-            <li key={a.id}>
-              <a
-                href={`/admin/files/${a.id}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 hover:border-brand hover:text-brand"
-              >
-                <Paperclip className="size-3.5" aria-hidden />
-                {a.name} <span className="text-xs text-muted">{formatSize(a.size)}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
+        <DetailSection title="Хавсралт">
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {item.attachments.map((a) => (
+              <li key={a.id}>
+                <a
+                  href={`/admin/files/${a.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 hover:border-brand hover:text-brand"
+                >
+                  <Paperclip className="size-3.5" aria-hidden />
+                  {a.name} <span className="text-xs text-muted">{formatSize(a.size)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </DetailSection>
       )}
 
       {item.reply && (
-        <p className="mt-3 rounded-lg bg-soft px-3 py-2 text-sm">
+        <p className="rounded-lg bg-soft px-3 py-2 text-sm">
           <span className="text-muted">Сүүлд илгээсэн тайлбар: </span>
           {item.reply}
         </p>
       )}
 
-      <form action={updateSupportRequest} className="mt-4 grid gap-2 border-t border-line pt-4">
+      <form action={updateSupportRequest} className="space-y-3 rounded-xl border border-line bg-soft p-4">
+        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Боловсруулалт</h3>
         <input type="hidden" name="id" value={item.id} />
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <select name="status" defaultValue={item.status} aria-label="Төлөв" className={`${adminInput} sm:w-44`}>
+        <label className="block text-sm font-medium">
+          Төлөв
+          <select name="status" defaultValue={item.status} className={`${adminInput} mt-1`}>
             {supportStatuses.map((s) => (
               <option key={s} value={s}>
                 {SUPPORT_STATUS_LABELS[s]}
               </option>
             ))}
           </select>
-          <input
-            name="note"
-            defaultValue={item.note ?? ""}
-            placeholder="Дотоод тэмдэглэл (хэрэглэгчид харагдахгүй)"
-            aria-label="Дотоод тэмдэглэл"
-            className={`${adminInput} flex-1`}
+        </label>
+        <label className="block text-sm font-medium">
+          Дотоод тэмдэглэл <span className="font-normal text-muted">(хэрэглэгчид харагдахгүй)</span>
+          <textarea name="note" defaultValue={item.note ?? ""} rows={2} className={`${adminInput} mt-1 field-sizing-content`} />
+        </label>
+        <label className="block text-sm font-medium">
+          Хэрэглэгчид илгээх тайлбар <span className="font-normal text-muted">(заавал биш)</span>
+          <textarea
+            name="reply"
+            rows={3}
+            placeholder="Юу хийсэн, хэзээ дуусах гэх мэт"
+            className={`${adminInput} mt-1 field-sizing-content`}
           />
-        </div>
-        <textarea
-          name="reply"
-          rows={2}
-          placeholder="Хэрэглэгчид илгээх тайлбар (заавал биш) — юу хийсэн, хэзээ дуусах гэх мэт"
-          aria-label="Хэрэглэгчид илгээх тайлбар"
-          className={`${adminInput} field-sizing-content`}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-sm text-muted">
-            <input type="checkbox" name="notify" defaultChecked className="size-4 accent-brand" />
-            Төлөв солигдвол / тайлбар бичвэл {item.emails.join(", ")} руу имэйлээр мэдэгдэх
-          </label>
-          <button className={adminButton}>Хадгалах</button>
-        </div>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-muted">
+          <input type="checkbox" name="notify" defaultChecked className="mt-0.5 size-4 accent-brand" />
+          Төлөв солигдвол / тайлбар бичвэл {item.emails.join(", ")} руу имэйлээр мэдэгдэх
+        </label>
+        <SubmitButton />
       </form>
-    </li>
+    </div>
   );
 }

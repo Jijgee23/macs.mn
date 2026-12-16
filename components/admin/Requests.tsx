@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import type { RequestStatus } from "@prisma/client";
 import { updateRequest } from "@/app/admin/actions";
 import { telHref } from "@/content/common";
-import { adminButton, adminInput } from "./styles";
+import { adminInput } from "./styles";
+import { SubmitButton } from "./SubmitButton";
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
   NEW: "Шинэ",
@@ -61,16 +62,18 @@ export function StatusFilter<S extends string = RequestStatus>({
   ];
 
   return (
-    <nav className="mt-5 flex flex-wrap gap-2" aria-label="Төлөвөөр шүүх">
+    <nav className="mt-5 flex flex-wrap gap-1 border-b border-line" aria-label="Төлөвөөр шүүх">
       {tabs.map((t) => (
         <Link
           key={t.href}
           href={t.href}
-          className={`rounded-full border px-3.5 py-1.5 text-sm ${
-            t.active ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink"
+          aria-current={t.active ? "page" : undefined}
+          className={`-mb-px border-b-2 px-3.5 py-2 text-sm font-medium transition-colors ${
+            t.active ? "border-brand text-ink" : "border-transparent text-muted hover:text-ink"
           }`}
         >
-          {t.label} <span className="ml-1 opacity-70">{t.count}</span>
+          {t.label}
+          <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${t.active ? "bg-brand-soft text-brand" : "bg-soft"}`}>{t.count}</span>
         </Link>
       ))}
     </nav>
@@ -79,69 +82,117 @@ export function StatusFilter<S extends string = RequestStatus>({
 
 type Item = { id: string; status: RequestStatus; note: string | null; locale: string; createdAt: Date };
 
-/** One request: title block, status + date, body, and the status/note form. */
-export function RequestCard({
+/** Short date for table cells: "12.14 09:30", with the year when it isn't this one. */
+export function shortDate(d: Date) {
+  const f = new Intl.DateTimeFormat("mn-MN", { timeZone: "Asia/Ulaanbaatar", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear();
+  return sameYear ? f.format(d) : new Intl.DateTimeFormat("mn-MN", { timeZone: "Asia/Ulaanbaatar", dateStyle: "short" }).format(d);
+}
+
+/** Label / value pairs of a detail view; empty values are skipped. */
+export function DetailList({ rows }: { rows: [string, ReactNode][] }) {
+  const shown = rows.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false);
+  if (shown.length === 0) return null;
+  return (
+    <dl className="grid gap-x-5 gap-y-2.5 text-sm sm:grid-cols-[9rem_1fr]">
+      {shown.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted">{k}</dt>
+          <dd className="min-w-0 break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A titled block inside a detail drawer. */
+export function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2.5 text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+export function Chips({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {items.map((p) => (
+        <li key={p} className="rounded-md bg-soft px-2 py-0.5 text-xs font-medium">
+          {p}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Table cell: a main line and a muted second line. */
+export function TwoLine({ main, sub }: { main: ReactNode; sub?: ReactNode }) {
+  return (
+    <span className="block min-w-0">
+      <span className="block max-w-[18rem] truncate">{main}</span>
+      {sub && <span className="block max-w-[18rem] truncate text-xs font-normal text-muted">{sub}</span>}
+    </span>
+  );
+}
+
+/** The body of one request's drawer: dates, the sections it is given, and the status / note form. */
+export function RequestDetail({
   kind,
   item,
-  title,
-  subtitle,
   children,
 }: {
   kind: "quote" | "contact" | "contract";
   item: Item;
-  title: string;
-  subtitle?: string | null;
   children: ReactNode;
 }) {
   return (
-    <li className="rounded-2xl border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold">{title}</p>
-          {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
-        </div>
-        <div className="flex items-center gap-2 text-xs">
-          {item.locale === "en" && (
-            <span className="rounded-md bg-ink px-1.5 py-0.5 font-semibold text-bg">EN — англиар хариулна</span>
-          )}
-          <StatusBadge status={item.status} />
-          <time className="text-muted" dateTime={item.createdAt.toISOString()}>
-            {dateFormat.format(item.createdAt)}
-          </time>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <time dateTime={item.createdAt.toISOString()}>Ирсэн: {dateFormat.format(item.createdAt)}</time>
+        {item.locale === "en" && <span className="rounded-md bg-ink px-1.5 py-0.5 font-semibold text-bg">EN — англиар хариулна</span>}
+      </p>
 
       {children}
 
-      <form action={updateRequest} className="mt-4 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row">
+      <form action={updateRequest} className="space-y-3 rounded-xl border border-line bg-soft p-4">
+        <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Боловсруулалт</h3>
         <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="id" value={item.id} />
-        <select name="status" defaultValue={item.status} aria-label="Төлөв" className={`${adminInput} sm:w-40`}>
-          {statuses.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABELS[s]}
-            </option>
-          ))}
-        </select>
-        <input
-          name="note"
-          defaultValue={item.note ?? ""}
-          placeholder="Тэмдэглэл (хэн холбогдсон, юу ярилцсан…)"
-          aria-label="Тэмдэглэл"
-          className={`${adminInput} flex-1`}
-        />
-        <button className={adminButton}>Хадгалах</button>
+        <label className="block text-sm font-medium">
+          Төлөв
+          <select name="status" defaultValue={item.status} className={`${adminInput} mt-1`}>
+            {statuses.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm font-medium">
+          Тэмдэглэл
+          <textarea
+            name="note"
+            defaultValue={item.note ?? ""}
+            rows={3}
+            placeholder="Хэн холбогдсон, юу ярилцсан…"
+            className={`${adminInput} mt-1 field-sizing-content`}
+          />
+        </label>
+        <SubmitButton />
       </form>
-    </li>
+    </div>
   );
 }
 
 export function ContactLinks({ email, phone }: { email?: string | null; phone?: string | null }) {
   if (!email && !phone) {
-    return <p className="mt-3 text-sm text-muted">Холбоо барих мэдээлэл үлдээгээгүй</p>;
+    return <p className="text-sm text-muted">Холбоо барих мэдээлэл үлдээгээгүй</p>;
   }
   return (
-    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
       {email && (
         <a href={`mailto:${email}`} className="text-brand hover:underline">
           {email}
@@ -156,4 +207,23 @@ export function ContactLinks({ email, phone }: { email?: string | null; phone?: 
   );
 }
 
-export const Loading = () => <p className="mt-6 text-muted">Ачаалж байна…</p>;
+/** Page title block shared by the admin list pages. */
+export function PageHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+        {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
+      </div>
+      {action}
+    </div>
+  );
+}
+
+export const Loading = () => (
+  <div className="mt-6 space-y-2" role="status" aria-label="Ачаалж байна">
+    {[0, 1, 2, 3, 4].map((i) => (
+      <div key={i} className="h-12 animate-pulse rounded-lg bg-soft" />
+    ))}
+  </div>
+);

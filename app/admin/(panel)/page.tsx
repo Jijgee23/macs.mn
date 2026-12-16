@@ -1,169 +1,182 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { FileSignature, FileText, LifeBuoy, MessageSquare, PenLine } from "lucide-react";
-import { db } from "@/lib/db";
+import { AlertTriangle, FilePlus2, Package, PenLine, Settings2, Users } from "lucide-react";
 import { requireAdmin } from "@/lib/auth";
-import { inquiryLabels } from "@/lib/mail";
+import { KINDS, loadDashboard, RANGES, type Range } from "@/lib/dashboard";
 import { adminSections } from "@/content/admin-labels";
-import { dateFormat, Loading, StatusBadge } from "@/components/admin/Requests";
-import { SupportStatusBadge } from "@/components/admin/SupportRequests";
+import { dateFormat, Loading } from "@/components/admin/Requests";
+import { ActivityChart, ago, BarList, Card, KindTile, kindOf, mnt, PhaseBar, Stat } from "@/components/admin/DashboardParts";
 
 export const metadata: Metadata = { title: "Хянах самбар" };
 
-export default function DashboardPage() {
+const isRange = (v: unknown): v is Range => RANGES.includes(Number(v) as Range);
+
+export default function DashboardPage({ searchParams }: PageProps<"/admin">) {
   return (
-    <>
-      <h1 className="text-2xl font-bold">Хянах самбар</h1>
-      <Suspense fallback={<Loading />}>
-        <Dashboard />
-      </Suspense>
-    </>
+    <Suspense fallback={<><h1 className="text-2xl font-bold">Хянах самбар</h1><Loading /></>}>
+      <Dashboard searchParams={searchParams} />
+    </Suspense>
   );
 }
 
-async function Dashboard() {
+async function Dashboard({ searchParams }: { searchParams: PageProps<"/admin">["searchParams"] }) {
   const admin = await requireAdmin();
-  const [newQuotes, newContracts, newMessages, newSupport, quotes, contracts, messages, support, recentEdits, label] = await Promise.all([
-    db.quoteRequest.count({ where: { status: "NEW" } }),
-    db.contractRequest.count({ where: { status: "NEW" } }),
-    db.contactMessage.count({ where: { status: "NEW" } }),
-    db.supportRequest.count({ where: { status: "NEW" } }),
-    db.quoteRequest.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
-    db.contractRequest.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
-    db.contactMessage.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
-    db.supportRequest.findMany({ orderBy: { createdAt: "desc" }, take: 5, omit: { message: true } }),
-    db.contentSection.findMany({
-      where: { NOT: { updatedBy: "seed" } },
-      orderBy: { updatedAt: "desc" },
-      take: 20,
-      select: { key: true, locale: true, updatedAt: true, updatedBy: true },
-    }),
-    inquiryLabels(),
-  ]);
-  // A save writes the MN and EN rows together; list each section once.
-  const edits = recentEdits.filter((e, i) => recentEdits.findIndex((x) => x.key === e.key) === i).slice(0, 5);
-  const sectionTitle = (key: string) => adminSections.find((s) => s.key === key)?.title ?? key;
+  const { range: raw } = await searchParams;
+  const range: Range = isRange(Array.isArray(raw) ? raw[0] : raw) ? (Number(Array.isArray(raw) ? raw[0] : raw) as Range) : 30;
+  const d = await loadDashboard(range);
+  const now = d.now;
 
-  const tiles = [
-    { href: "/admin/requests?status=NEW", label: "Шинэ үнийн санал", value: newQuotes, icon: FileText },
-    { href: "/admin/contracts?status=NEW", label: "Шинэ гэрээний хүсэлт", value: newContracts, icon: FileSignature },
-    { href: "/admin/messages?status=NEW", label: "Шинэ санал хүсэлт", value: newMessages, icon: MessageSquare },
-    { href: "/admin/support?status=NEW", label: "Шинэ хэрэглэгчийн хүсэлт", value: newSupport, icon: LifeBuoy },
-  ];
+  const sectionTitle = (key: string) => adminSections.find((s) => s.key === key)?.title ?? key;
+  const rangeLabel = `${range} хоног`;
+  const handled = d.phases.CONTACTED + d.phases.CLOSED;
+  const periodTotal = d.phases.NEW + handled;
+  const handledPct = periodTotal ? Math.round((handled / periodTotal) * 100) : 0;
 
   return (
     <>
-      <p className="mt-1 text-sm text-muted">Сайн байна уу, {admin.name ?? admin.email}.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Хянах самбар</h1>
+          <p className="mt-1 text-sm text-muted">Сайн байна уу, {admin.name ?? admin.email}.</p>
+        </div>
+        <nav className="inline-flex rounded-full bg-soft p-1 text-sm" aria-label="Хугацаа">
+          {RANGES.map((r) => (
+            <Link
+              key={r}
+              href={r === 30 ? "/admin" : `/admin?range=${r}`}
+              aria-current={r === range ? "page" : undefined}
+              className={`rounded-full px-4 py-1.5 font-medium transition-colors ${r === range ? "bg-surface text-ink shadow-card" : "text-muted hover:text-ink"}`}
+            >
+              {r} хоног
+            </Link>
+          ))}
+        </nav>
+      </div>
 
+      {/* Summary */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {tiles.map((t) => (
-          <Link
-            key={t.href}
-            href={t.href}
-            className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand"
-          >
-            <span className="flex size-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-              <t.icon className="size-5" />
-            </span>
-            <span>
-              <span className="block text-3xl font-bold">{t.value}</span>
-              <span className="text-sm text-muted">{t.label}</span>
-            </span>
-          </Link>
+        <Stat label={`Ирсэн хүсэлт (${rangeLabel})`} value={d.totals.current} hint={`өмнөх ${rangeLabel}: ${d.totals.previous}`} />
+        <Stat label="Хариулаагүй нийт хүсэлт" value={d.totals.open} hint="Төлөв нь «Шинэ»" />
+        <Stat label="Боловсруулсан хувь" value={`${handledPct}%`} hint={`${rangeLabel}-д ирсэн ${periodTotal}-аас ${handled}`} />
+        <Stat
+          label="Урьдчилсан орлого"
+          value={d.pipeline.count ? mnt(d.pipeline.sum) : "—"}
+          hint={d.pipeline.count ? `${d.pipeline.count} гэрээ/сунгалт, хаагдаагүй (${rangeLabel})` : "Үнэтэй гэрээний хүсэлт алга"}
+        />
+      </div>
+
+      {/* Per kind */}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {KINDS.map((k) => (
+          <KindTile key={k.key} kind={k.key} stats={d.stats[k.key]} rangeLabel={rangeLabel} />
         ))}
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Сүүлийн үнийн санал</h2>
-          <ul className="mt-3 divide-y divide-line text-sm">
-            {quotes.length === 0 && <li className="py-3 text-muted">Хүсэлт алга.</li>}
-            {quotes.map((q) => (
-              <li key={q.id} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{q.company ?? q.name ?? q.email ?? q.phone ?? "Нэргүй"}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {q.products.map(label.product).join(", ") || q.email || q.phone}
-                  </span>
-                </span>
-                <StatusBadge status={q.status} />
-              </li>
-            ))}
-          </ul>
-          <Link href="/admin/requests" className="mt-3 inline-block text-sm text-brand hover:underline">
-            Бүгдийг харах →
-          </Link>
-        </section>
+      {/* Chart + status */}
+      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Card title={`Өдөр бүр ирсэн хүсэлт · ${rangeLabel}`}>
+          <div className="mt-4">
+            <ActivityChart days={d.days} />
+          </div>
+        </Card>
+        <div className="grid gap-6">
+          <Card title="Хүсэлтийн төлөв">
+            <PhaseBar phases={d.phases} />
+          </Card>
+          <Card title="Хамгийн их сонирхсон бүтээгдэхүүн">
+            <BarList rows={d.products} empty="Бүтээгдэхүүний сонголт алга." />
+          </Card>
+        </div>
+      </div>
 
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Сүүлийн гэрээний хүсэлт</h2>
+      {/* Attention + feed */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card
+          title="Удаан хүлээж буй хүсэлт"
+          action={d.attention.length > 0 ? <AlertTriangle className="size-4 text-amber-500" aria-hidden /> : undefined}
+        >
           <ul className="mt-3 divide-y divide-line text-sm">
-            {contracts.length === 0 && <li className="py-3 text-muted">Хүсэлт алга.</li>}
-            {contracts.map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{c.orgName}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {c.applicantType === "PERSON" ? "Хувь хүн" : "Байгууллага"} · {c.products.join(", ")}
-                  </span>
-                </span>
-                <StatusBadge status={c.status} />
-              </li>
-            ))}
+            {d.attention.length === 0 && <li className="py-3 text-muted">Хариулаагүй хүсэлт алга. 🎉</li>}
+            {d.attention.map((it) => {
+              const k = kindOf(it.kind);
+              const hours = (now - it.at.getTime()) / 3_600_000;
+              return (
+                <li key={it.kind + it.id}>
+                  <Link href={`${k.href}?status=NEW`} className="flex items-center justify-between gap-3 py-2.5 hover:text-brand">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{it.title}</span>
+                      <span className="flex items-center gap-1.5 truncate text-xs text-muted">
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: k.color }} aria-hidden />
+                        {k.label}{it.sub && ` · ${it.sub}`}
+                      </span>
+                    </span>
+                    <span className={`shrink-0 text-xs font-medium ${hours >= 24 ? "text-brand" : "text-muted"}`}>{ago(it.at, now)}</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
-          <Link href="/admin/contracts" className="mt-3 inline-block text-sm text-brand hover:underline">
-            Бүгдийг харах →
-          </Link>
-        </section>
+        </Card>
 
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Сүүлийн санал хүсэлт</h2>
+        <Card title="Сүүлийн хүсэлтүүд">
           <ul className="mt-3 divide-y divide-line text-sm">
-            {messages.length === 0 && <li className="py-3 text-muted">Мессеж алга.</li>}
-            {messages.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{m.name ?? m.email ?? m.phone ?? "Нэргүй"}</span>
-                  <span className="block truncate text-xs text-muted">{label.topic(m.topic)}</span>
-                </span>
-                <StatusBadge status={m.status} />
-              </li>
-            ))}
+            {d.feed.length === 0 && <li className="py-3 text-muted">Хүсэлт алга.</li>}
+            {d.feed.map((it) => {
+              const k = kindOf(it.kind);
+              return (
+                <li key={it.kind + it.id}>
+                  <Link href={k.href} className="flex items-center justify-between gap-3 py-2.5 hover:text-brand">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{it.title}</span>
+                      <span className="flex items-center gap-1.5 truncate text-xs text-muted">
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: k.color }} aria-hidden />
+                        {k.label}{it.sub && ` · ${it.sub}`}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted">{ago(it.at, now)}</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
-          <Link href="/admin/messages" className="mt-3 inline-block text-sm text-brand hover:underline">
-            Бүгдийг харах →
-          </Link>
-        </section>
+        </Card>
+      </div>
 
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Сүүлийн хэрэглэгчийн хүсэлт</h2>
-          <ul className="mt-3 divide-y divide-line text-sm">
-            {support.length === 0 && <li className="py-3 text-muted">Хүсэлт алга.</li>}
-            {support.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3 py-2.5">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{r.company}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {label.supportType(r.type)} · {label.urgency(r.urgency)}
-                  </span>
-                </span>
-                <SupportStatusBadge status={r.status} />
-              </li>
+      {/* Content + quick actions */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        <Card title="Хурдан үйлдэл">
+          <div className="mt-3 grid gap-2 text-sm">
+            {[
+              { href: "/admin/posts/new", label: "Шинэ нийтлэл бичих", icon: FilePlus2 },
+              { href: "/admin/content/products", label: "Бүтээгдэхүүн, үнэ засах", icon: Package },
+              { href: "/admin/content", label: "Сайтын контент", icon: Settings2 },
+              { href: "/admin/users", label: "Админ эрхүүд", icon: Users },
+            ].map((a) => (
+              <Link key={a.href} href={a.href} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 font-medium transition-colors hover:border-brand hover:text-brand">
+                <a.icon className="size-4 text-muted" aria-hidden /> {a.label}
+              </Link>
             ))}
-          </ul>
-          <Link href="/admin/support" className="mt-3 inline-block text-sm text-brand hover:underline">
-            Бүгдийг харах →
-          </Link>
-        </section>
+          </div>
+        </Card>
 
-        <section className="rounded-2xl border border-line bg-surface p-5">
-          <h2 className="flex items-center gap-2 font-semibold">
-            <PenLine className="size-4 text-muted" /> Сүүлд засагдсан контент
-          </h2>
+        <Card title="Нийтлэл" action={<Link href="/admin/posts" className="text-sm text-brand hover:underline">Бүгд →</Link>}>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-soft p-3">
+              <p className="text-2xl font-bold tabular-nums">{d.posts.published}</p>
+              <p className="text-xs text-muted">Нийтлэгдсэн</p>
+            </div>
+            <div className="rounded-xl bg-soft p-3">
+              <p className="text-2xl font-bold tabular-nums">{d.posts.drafts}</p>
+              <p className="text-xs text-muted">Ноорог</p>
+            </div>
+          </div>
+        </Card>
+
+        <Card title="Сүүлд засагдсан контент" action={<PenLine className="size-4 text-muted" aria-hidden />}>
           <ul className="mt-3 divide-y divide-line text-sm">
-            {edits.length === 0 && <li className="py-3 text-muted">Одоогоор засвар алга.</li>}
-            {edits.map((e) => (
+            {d.edits.length === 0 && <li className="py-3 text-muted">Одоогоор засвар алга.</li>}
+            {d.edits.map((e) => (
               <li key={e.key} className="py-2.5">
                 <Link href={`/admin/content/${e.key}`} className="font-medium hover:text-brand">
                   {sectionTitle(e.key)}
@@ -174,10 +187,7 @@ async function Dashboard() {
               </li>
             ))}
           </ul>
-          <Link href="/admin/content" className="mt-3 inline-block text-sm text-brand hover:underline">
-            Контент засах →
-          </Link>
-        </section>
+        </Card>
       </div>
     </>
   );

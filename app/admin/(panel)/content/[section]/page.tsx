@@ -32,8 +32,8 @@ function orderLike(value: unknown, template: unknown): unknown {
     const t = template as Record<string, unknown>;
     // List items saved before a text field existed lack it (lists are replaced whole, not merged);
     // add it empty so the editor shows it.
-    const keys = [...Object.keys(t).filter((k) => k in v || typeof t[k] === "string" || typeof t[k] === "boolean"), ...Object.keys(v).filter((k) => !(k in t) && !REMOVED_FIELDS.has(k))];
-    return Object.fromEntries(keys.map((k) => [k, k in v ? orderLike(v[k], t[k]) : typeof t[k] === "boolean" ? false : ""]));
+    const keys = [...Object.keys(t).filter((k) => k in v || typeof t[k] === "string" || typeof t[k] === "boolean" || typeof t[k] === "number"), ...Object.keys(v).filter((k) => !(k in t) && !REMOVED_FIELDS.has(k))];
+    return Object.fromEntries(keys.map((k) => [k, k in v ? orderLike(v[k], t[k]) : typeof t[k] === "boolean" ? false : typeof t[k] === "number" ? 0 : ""]));
   }
   return value;
 }

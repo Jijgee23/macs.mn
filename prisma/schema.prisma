@@ -73,25 +73,40 @@ model ContractRequest {
   id                String        @id @default(cuid())
   /// "ORG" (organization) or "PERSON" (individual); for a person orgName is their full name
   applicantType     String        @default("ORG")
+  /// "NEW" (contract request, /gereenii-huselt) or "RENEWAL" (renewal request, /sungah-huselt)
+  kind              String        @default("NEW")
   /// Register number: 7 digits for an organization, 2 letters + 8 digits for an individual
   regNo             String
   orgName           String
-  /// Person who approves (signs off) the contract
+  /// Line of business (organizations)
+  businessArea      String        @default("")
+  /// The director who signs the contract (older requests: "person who approves"; position is empty for new ones)
   approverLastName  String
   approverFirstName String
   approverPosition  String
   approverPhone     String        @default("")
-  /// Person who represents the organization in the contract
+  approverEmail     String?
+  /// Employee who represents the organization in the contract
   repLastName       String
   repFirstName      String
   repPosition       String
   repPhone          String        @default("")
+  repEmail          String        @default("")
   address           String
   phone             String
   email             String
+  /// Address that receives the invoices
+  invoiceEmail      String        @default("")
+  /// Phone that receives text messages
+  smsPhone          String        @default("")
   /// Product names from the site's product list (names, as in QuoteRequest.products)
   products          String[]
   userCount         Int
+  /// "MONTH" | "QUARTER" | "YEAR": how often the customer pays
+  billingPeriod     String        @default("MONTH")
+  /// Total per billing period in ₮ after discount, computed on the server; null when a price is hidden or not set
+  totalPrice        Int?
+  logo              ContractLogo?
   message           String?
   status            RequestStatus @default(NEW)
   note              String?
@@ -103,6 +118,18 @@ model ContractRequest {
 
   @@index([status, createdAt])
   @@index([ip, createdAt])
+}
+
+/** Company logo sent with a ContractRequest; downloadable by admins only. */
+model ContractLogo {
+  id        String          @id @default(cuid())
+  requestId String          @unique
+  request   ContractRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  name      String
+  mime      String
+  size      Int
+  data      Bytes
+  createdAt DateTime        @default(now())
 }
 
 /** General contact message from /holboo-barih. */

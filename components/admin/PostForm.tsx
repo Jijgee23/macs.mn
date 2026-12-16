@@ -165,7 +165,7 @@ export function PostForm({ id, initial }: { id: string | null; initial: PostInpu
         )}
       </div>
 
-      <aside className="space-y-5 xl:sticky xl:top-[8rem] xl:self-start">
+      <aside className="space-y-5 xl:sticky xl:top-24 xl:self-start">
         <div className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold">Төлөв</span>

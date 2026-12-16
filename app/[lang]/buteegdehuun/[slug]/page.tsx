@@ -11,10 +11,11 @@ import { ProductMark } from "@/components/ProductShowcase";
 import { groupImageRows, imageSrcs, sanitizePostHtml, textLength } from "@/lib/sanitize";
 import { ImageViewerProvider } from "@/components/ImageViewer";
 import { RichHtml } from "@/components/RichHtml";
+import { formatMnt } from "@/lib/pricing";
 
 const LABELS = {
-  mn: { back: "Бүх бүтээгдэхүүн", website: "Вэбсайт үзэх", brochure: "Танилцуулга татах", ios: "App Store-оос татах", android: "Google Play-ээс татах", other: "Бусад бүтээгдэхүүн" },
-  en: { back: "All products", website: "Visit website", brochure: "Download brochure", ios: "Download on the App Store", android: "Get it on Google Play", other: "Other products" },
+  mn: { back: "Бүх бүтээгдэхүүн", website: "Вэбсайт үзэх", brochure: "Танилцуулга татах", ios: "App Store-оос татах", android: "Google Play-ээс татах", other: "Бусад бүтээгдэхүүн", perMonth: "сар", perUser: "хэрэглэгч", quarter: "Улирлаар", year: "Жилээр", off: "хямдрал" },
+  en: { back: "All products", website: "Visit website", brochure: "Download brochure", ios: "Download on the App Store", android: "Get it on Google Play", other: "Other products", perMonth: "month", perUser: "user", quarter: "Quarterly", year: "Yearly", off: "off" },
 } as const;
 
 /** Cleans and groups the stored description. Cached because sanitize-html uses Math.random(), which cannot run during prerendering. */
@@ -103,6 +104,15 @@ async function Product({ params }: { params: PageProps<"/[lang]/buteegdehuun/[sl
               )}
               <span className="rounded-full bg-brand-soft px-3 py-1 font-semibold text-brand">{p.highlight}</span>
             </p>
+            {!p.priceHidden && p.price > 0 && (
+              <p className="mt-3 text-sm text-muted">
+                <span className="font-semibold text-ink">
+                  {formatMnt(p.price)} / {l.perUser} / {l.perMonth}
+                </span>
+                {p.quarterDiscount > 0 && ` · ${l.quarter} −${p.quarterDiscount}% ${l.off}`}
+                {p.yearDiscount > 0 && ` · ${l.year} −${p.yearDiscount}% ${l.off}`}
+              </p>
+            )}
             <span aria-hidden className="mx-auto mt-8 block h-1 w-12 rounded-full bg-brand" />
           </header>
 

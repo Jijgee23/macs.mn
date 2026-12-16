@@ -17,6 +17,8 @@ import {
   type FormErrorCode,
 } from "@/content/common";
 import type { Locale } from "@/lib/locale";
+import { billingPeriods, periodTotalOf } from "@/lib/pricing";
+import sharp from "sharp";
 
 /**
  * Spam checks (reCAPTCHA, then per-IP rate limit; the honeypot is checked in the
@@ -87,20 +89,25 @@ const contractCommon = {
   email,
   products: z.array(z.string().trim().max(120)).max(30).catch([]),
   userCount,
+  billingPeriod: z.enum(billingPeriods).catch("MONTH"),
   message: optionalText(2000),
 };
 
 const orgContractSchema = z.object({
   regNo: orgRegNo,
   orgName: requiredText(200),
-  approverLastName: requiredText(80),
-  approverFirstName: requiredText(80),
-  approverPosition: requiredText(120),
-  approverPhone: requiredPhone,
+  businessArea: requiredText(200),
+  directorLastName: requiredText(80),
+  directorFirstName: requiredText(80),
+  directorPhone: requiredPhone,
+  directorEmail: optionalEmail,
   repLastName: requiredText(80),
   repFirstName: requiredText(80),
   repPosition: requiredText(120),
   repPhone: requiredPhone,
+  repEmail: email,
+  invoiceEmail: email,
+  smsPhone: requiredPhone,
   ...contractCommon,
 });
 
@@ -111,19 +118,44 @@ const personContractSchema = z.object({
   ...contractCommon,
 });
 
-/** An individual signs for themselves: stored like an organization whose name, approver and representative are that person. */
+/**
+ * An organization is stored with its director in the approver* columns (no position) and the
+ * employee who represents it in the rep* columns.
+ */
+const orgAsContract = ({
+  directorLastName,
+  directorFirstName,
+  directorPhone,
+  directorEmail,
+  ...rest
+}: z.infer<typeof orgContractSchema>) => ({
+  ...rest,
+  applicantType: "ORG",
+  approverLastName: directorLastName,
+  approverFirstName: directorFirstName,
+  approverPosition: "",
+  approverPhone: directorPhone,
+  approverEmail: directorEmail,
+});
+
+/** An individual signs for themselves: stored like an organization whose name, director and representative are that person. */
 const personAsContract = ({ personLastName: last, personFirstName: first, ...rest }: z.infer<typeof personContractSchema>) => ({
   ...rest,
   applicantType: "PERSON",
   orgName: `${last} ${first}`,
+  businessArea: "",
   approverLastName: last,
   approverFirstName: first,
   approverPosition: "",
   approverPhone: rest.phone,
+  approverEmail: rest.email,
   repLastName: last,
   repFirstName: first,
   repPosition: "",
   repPhone: rest.phone,
+  repEmail: rest.email,
+  invoiceEmail: rest.email,
+  smsPhone: rest.phone,
 });
 
 const contactSchema = z.object({
@@ -204,30 +236,81 @@ export async function createQuote(input: unknown, locale: Locale, captchaToken: 
   }
 }
 
-export async function createContract(input: unknown, locale: Locale, captchaToken: string): Promise<InquiryResult> {
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+/**
+ * Optional company logo: PNG/JPG/WebP up to 2MB. It is decoded and re-encoded to WebP ≤800px,
+ * which proves it is a real image and strips metadata. null = none chosen.
+ */
+async function checkLogo(file: File | null): Promise<{ logo: { name: string; mime: string; size: number; data: Buffer<ArrayBuffer> } | null } | { error: FormErrorCode }> {
+  if (!file || file.size === 0 || !file.name) return { logo: null };
+  if (file.size > LOGO_MAX_BYTES) return { error: "filesTooLarge" };
+  if (!LOGO_TYPES.has(file.type)) return { error: "fileType" };
+  try {
+    const encoded = await sharp(Buffer.from(await file.arrayBuffer()), { animated: false })
+      .rotate()
+      .resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toBuffer();
+    const data = Buffer.from(encoded);
+    const base = file.name.replace(/\.[^.]*$/, "").replace(/[\\/\r\n"]/g, "_").slice(0, 120) || "logo";
+    return { logo: { name: `${base}.webp`, mime: "image/webp", size: data.length, data } };
+  } catch {
+    return { error: "fileType" };
+  }
+}
+
+export async function createContract(
+  input: unknown,
+  locale: Locale,
+  captchaToken: string,
+  logoFile: File | null = null,
+  kind: "NEW" | "RENEWAL" = "NEW",
+): Promise<InquiryResult> {
   const ip = await clientIp();
   if (!(await verifyRecaptcha(captchaToken, ip))) return { ok: false, error: "captcha" };
 
   const isPerson = (input as { type?: unknown } | null)?.type === "PERSON";
   const result = isPerson ? personContractSchema.safeParse(input) : orgContractSchema.safeParse(input);
-  if (!result.success) return invalid(result.error);
-  const parsed = {
-    data: isPerson
-      ? personAsContract(result.data as z.infer<typeof personContractSchema>)
-      : { ...(result.data as z.infer<typeof orgContractSchema>), applicantType: "ORG" },
-  };
+  const checked = isPerson ? { logo: null } : await checkLogo(logoFile);
+  if (!result.success || "error" in checked) {
+    const errors = result.success ? {} : invalid(result.error).errors;
+    return { ok: false, errors: { ...errors, ...("error" in checked && { logo: [checked.error] }) } };
+  }
+  const data = isPerson
+    ? personAsContract(result.data as z.infer<typeof personContractSchema>)
+    : orgAsContract(result.data as z.infer<typeof orgContractSchema>);
 
   try {
     // Only products the site actually lists are accepted, and at least one must be chosen.
     const { content } = await loadAllContent();
-    const allowed = new Set(content[locale].products.items.filter((p) => !p.hidden).map((p) => p.name));
-    const products = [...new Set(parsed.data.products)].filter((p) => allowed.has(p));
+    const listed = content[locale].products.items.filter((p) => !p.hidden);
+    const allowed = new Set(listed.map((p) => p.name));
+    const products = [...new Set(data.products)].filter((p) => allowed.has(p));
     if (products.length === 0) return { ok: false, errors: { products: ["required"] } };
+
+    // The total is always computed here from the saved prices; null when any price is hidden or unset.
+    const chosen = listed.filter((p) => products.includes(p.name));
+    const totalPrice = chosen.some((p) => p.priceHidden || p.price <= 0)
+      ? null
+      : periodTotalOf(chosen, data.userCount, data.billingPeriod);
 
     if (ip && (await db.contractRequest.count({ where: { ip, createdAt: { gte: since() } } })) >= RATE_LIMIT_MAX) {
       return { ok: false, error: "rateLimited" };
     }
-    const record = await db.contractRequest.create({ data: { ...parsed.data, products, locale, ip } });
+    const record = await db.contractRequest.create({
+      data: {
+        ...data,
+        kind,
+        products,
+        totalPrice,
+        locale,
+        ip,
+        ...(checked.logo && { logo: { create: checked.logo } }),
+      },
+      include: { logo: { select: { id: true } } },
+    });
     after(() => notifyNewContract(record));
     return { ok: true };
   } catch (err) {

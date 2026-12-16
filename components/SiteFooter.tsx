@@ -44,6 +44,11 @@ export async function SiteFooter() {
             </Link>
           </p>
           <p>
+            <Link href={localeHref(locale, "/sungah-huselt")} className="text-muted hover:text-ink">
+              {t.nav.renewal}
+            </Link>
+          </p>
+          <p>
             <Link href={localeHref(locale, "/medee")} className="text-muted hover:text-ink">
               {t.nav.news}
             </Link>

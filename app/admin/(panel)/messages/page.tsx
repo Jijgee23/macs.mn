@@ -3,14 +3,15 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { inquiryLabels } from "@/lib/mail";
-import { ContactLinks, isStatus, Loading, RequestCard, StatusFilter } from "@/components/admin/Requests";
+import { ContactLinks, DetailList, DetailSection, isStatus, Loading, PageHeader, RequestDetail, shortDate, StatusBadge, StatusFilter, TwoLine } from "@/components/admin/Requests";
+import { DataTable, type TableRow } from "@/components/admin/DataTable";
 
 export const metadata: Metadata = { title: "Санал хүсэлт" };
 
 export default function MessagesPage({ searchParams }: PageProps<"/admin/messages">) {
   return (
     <>
-      <h1 className="text-2xl font-bold">Санал хүсэлтүүд</h1>
+      <PageHeader title="Санал хүсэлтүүд" description="«Холбоо барих» маягтаар ирсэн мессежүүд. Мөр дээр дарж дэлгэрэнгүйг нээнэ." />
       <Suspense fallback={<Loading />}>
         <MessageList searchParams={searchParams} />
       </Suspense>
@@ -29,21 +30,54 @@ async function MessageList({ searchParams }: { searchParams: PageProps<"/admin/m
     inquiryLabels(),
   ]);
 
+  const rows: TableRow[] = messages.map((m) => {
+    const title = m.name ?? m.email ?? m.phone ?? "Нэргүй";
+    const topic = label.topic(m.topic);
+    return {
+      id: m.id,
+      title,
+      subtitle: topic,
+      badges: <StatusBadge status={m.status} />,
+      unread: m.status === "NEW",
+      search: [title, m.email, m.phone, topic, m.message].filter(Boolean).join(" "),
+      cells: {
+        who: <TwoLine main={title} sub={m.name ? (m.email ?? m.phone) : null} />,
+        topic: <span className="rounded-md bg-soft px-2 py-0.5 text-xs font-medium">{topic}</span>,
+        message: <TwoLine main={m.message.replace(/\s+/g, " ")} />,
+        date: <span className="whitespace-nowrap text-muted">{shortDate(m.createdAt)}</span>,
+        status: <StatusBadge status={m.status} />,
+      },
+      detail: (
+        <RequestDetail kind="contact" item={m}>
+          <DetailSection title="Илгээгч">
+            <ContactLinks email={m.email} phone={m.phone} />
+            <div className="mt-3">
+              <DetailList rows={[["Нэр", m.name], ["Сэдэв", topic]]} />
+            </div>
+          </DetailSection>
+          <DetailSection title="Мессеж">
+            <p className="text-sm whitespace-pre-line">{m.message}</p>
+          </DetailSection>
+        </RequestDetail>
+      ),
+    };
+  });
+
   return (
     <>
       <StatusFilter basePath="/admin/messages" filter={filter} counts={counts} />
-      {messages.length === 0 ? (
-        <p className="mt-10 text-center text-muted">Мессеж алга.</p>
-      ) : (
-        <ul className="mt-6 grid gap-4 xl:grid-cols-2">
-          {messages.map((m) => (
-            <RequestCard key={m.id} kind="contact" item={m} title={m.name ?? m.email ?? m.phone ?? "Нэргүй"} subtitle={label.topic(m.topic)}>
-              <ContactLinks email={m.email} phone={m.phone} />
-              <p className="mt-3 text-sm whitespace-pre-line">{m.message}</p>
-            </RequestCard>
-          ))}
-        </ul>
-      )}
+      <DataTable
+        rows={rows}
+        empty="Мессеж алга."
+        searchPlaceholder="Нэр, сэдэв, мессежээр хайх…"
+        columns={[
+          { key: "who", label: "Илгээгч" },
+          { key: "topic", label: "Сэдэв", className: "hidden md:table-cell" },
+          { key: "message", label: "Мессеж", className: "hidden lg:table-cell" },
+          { key: "date", label: "Огноо" },
+          { key: "status", label: "Төлөв" },
+        ]}
+      />
     </>
   );
 }
