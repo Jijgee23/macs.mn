@@ -11,8 +11,10 @@ import { CONTENT_TAG, fallbackContent, overlay } from "@/lib/content";
 import { notifySupportStatus, PRIMARY_NOTIFY_EMAIL, sendAdminReply } from "@/lib/mail";
 import { contactInfoSchema, sectionSchemas, type SectionKey } from "@/content/schema";
 import { fieldLabels } from "@/content/admin-labels";
-import { parseContractTemplate } from "@/lib/contract-template";
-import { sendRenewalContractForm } from "@/lib/mail";
+import { logSentEmail } from "@/lib/sent-emails";
+import { sendContractDocument } from "@/lib/mail";
+import { buildContractDocx, contractFor, contractPreviewHtml, contractTitle } from "@/lib/contract-docx";
+import { CONTRACT_DOC_FIELDS } from "@/lib/contract-doc-fields";
 
 /* ---------- Session ---------- */
 
@@ -161,44 +163,64 @@ export async function saveSection(key: string, payload: string): Promise<SaveRes
   return { ok: true, savedAt: new Date().toISOString() };
 }
 
-const contractTemplateSchema = z.object({
-  companyName: z.string().trim().min(1).max(160),
-  registrationNo: z.string().trim().max(40),
-  address: z.string().trim().max(400),
-  phone: z.string().trim().max(80),
-  email: z.union([z.literal(""), z.email()]).transform((v) => v.toLowerCase()),
-  directorName: z.string().trim().max(160),
-  logoUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
-  stampUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
-  signatureUrl: z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/),
-});
+/* ---------- Contract pictures (Settings) ---------- */
+
+const mediaUrl = z.string().regex(/^(|\/media\/[a-zA-Z0-9_-]+)$/);
+const contractTemplateSchema = z.object({ logoUrl: mediaUrl, stampUrl: mediaUrl, signatureUrl: mediaUrl });
 
 export async function saveContractTemplate(_prev: FormState, formData: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const parsed = contractTemplateSchema.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) return { error: "Мэдээллийг шалгаад дахин хадгална уу" };
+  if (!parsed.success) return { error: "Зургийн мэдээллийг шалгаад дахин хадгална уу" };
   await db.contentSection.upsert({
     where: { key_locale: { key: "contract-template", locale: "all" } },
     create: { key: "contract-template", locale: "all", data: parsed.data, updatedBy: admin.email },
     update: { data: parsed.data, updatedBy: admin.email },
   });
   revalidatePath("/admin/settings");
-  revalidatePath("/admin/renewals");
   return { ok: true };
 }
 
-export async function sendRenewalContract(_prev: FormState, formData: FormData): Promise<FormState> {
+/* ---------- Contract document (Word) ---------- */
+
+const docValues = z.record(z.string(), z.string().max(300)).transform((v) => Object.fromEntries(CONTRACT_DOC_FIELDS.map((f) => [f.key, v[f.key] ?? ""])));
+
+/** HTML preview of the contract with the staff's edits; `open` lists the placeholders still empty. */
+export async function previewContractDoc(id: string, values: Record<string, string>): Promise<{ html?: string; open?: string[]; error?: string }> {
   await requireAdmin();
-  const id = z.string().min(1).safeParse(formData.get("id"));
-  if (!id.success) return { error: "Хүсэлтийн мэдээлэл олдсонгүй" };
-  const [request, storedSettings] = await Promise.all([
-    db.contractRequest.findUnique({ where: { id: id.data } }),
-    db.contentSection.findUnique({ where: { key_locale: { key: "contract-template", locale: "all" } }, select: { data: true } }),
-  ]);
-  if (!request || request.kind !== "RENEWAL") return { error: "Сунгах хүсэлт олдсонгүй" };
-  const settings = parseContractTemplate(storedSettings?.data);
+  const edited = docValues.safeParse(values);
+  const found = edited.success ? await contractFor(id, edited.data) : null;
+  if (!found) return { error: "Хүсэлт олдсонгүй" };
+  return contractPreviewHtml(found.values, found.images);
+}
+
+/** Saves the fields staff filled in for this request's contract, to reopen later. */
+export async function saveContractDraft(id: string, values: Record<string, string>): Promise<FormState & { savedAt?: string }> {
+  const admin = await requireAdmin();
+  const edited = docValues.safeParse(values);
+  if (!edited.success || !(await db.contractRequest.findUnique({ where: { id }, select: { id: true } }))) return { error: "Хадгалж чадсангүй" };
+  const row = await db.contractDraft.upsert({
+    where: { requestId: id },
+    create: { requestId: id, values: edited.data, updatedBy: admin.email },
+    update: { values: edited.data, updatedBy: admin.email },
+  });
+  return { ok: true, savedAt: row.updatedAt.toISOString() };
+}
+
+/** Emails the filled contract (.docx) to the applicant. */
+export async function sendContractDoc(id: string, values: Record<string, string>, note: string): Promise<FormState> {
+  const admin = await requireAdmin();
+  const edited = docValues.safeParse(values);
+  const found = edited.success ? await contractFor(id, edited.data) : null;
+  if (!found) return { error: "Хүсэлт олдсонгүй" };
   try {
-    await sendRenewalContractForm(request, settings);
+    await db.contractDraft.upsert({ where: { requestId: id }, create: { requestId: id, values: edited.success ? edited.data : {}, updatedBy: admin.email }, update: { values: edited.success ? edited.data : {}, updatedBy: admin.email } });
+    const title = contractTitle(found.values, found.request.orgName);
+    const text = note.trim().slice(0, 1000);
+    await sendContractDocument(found.request, await buildContractDocx(found.values, found.images), text, title);
+    await logSentEmail({ kind: "contract", requestId: id, toEmail: found.request.email, subject: title, body: text || "Гэрээг хавсралтаар илгээсэн.", attachmentName: `${title}.docx`, sentBy: admin.email }).catch((e) => console.error("[admin] failed to log sent email", e));
+    await db.contractRequest.updateMany({ where: { id, status: "NEW" }, data: { status: "CONTACTED" } });
+    revalidatePath("/admin/contracts");
     revalidatePath("/admin/renewals");
     return { ok: true };
   } catch (error) {
@@ -255,7 +277,7 @@ const replySchema = z.object({
 
 /** Emails the admin's reply to whoever sent the request, marks it as contacted and logs the reply in its note. */
 export async function replyToRequest(_prev: FormState, formData: FormData): Promise<FormState> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = replySchema.safeParse({
     kind: formData.get("kind"),
     id: formData.get("id"),
@@ -279,6 +301,8 @@ export async function replyToRequest(_prev: FormState, formData: FormData): Prom
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Имэйл илгээж чадсангүй" };
   }
+
+  await logSentEmail({ kind, requestId: id, toEmail: target.email, subject, body, sentBy: admin.email }).catch((e) => console.error("[admin] failed to log sent email", e));
 
   const stamp = new Intl.DateTimeFormat("mn-MN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ulaanbaatar" }).format(new Date());
   const data = {

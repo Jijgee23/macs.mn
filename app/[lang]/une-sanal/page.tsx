@@ -4,6 +4,7 @@ import { QuoteForm } from "./QuoteForm";
 import { telHref } from "@/content/common";
 import { recaptchaSiteKey } from "@/lib/recaptcha";
 import { getContent, getContentFor } from "@/lib/content";
+import { contractCopy } from "../gereenii-huselt/copy";
 import { isLocale, localeHref } from "@/lib/locale";
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/une-sanal">): Promise<Metadata> {
@@ -65,7 +66,10 @@ export default async function QuotePage() {
           </div>
         </div>
         <QuoteForm locale={locale} t={t.quote.form} success={t.quote.success} errors={t.formErrors} recaptchaSiteKey={recaptchaSiteKey()}
-          productNames={t.products.items.filter((p) => !p.hidden).map((p) => p.name)} />
+          c={contractCopy[locale]}
+          products={t.products.items
+            .filter((p) => !p.hidden)
+            .map((p) => ({ name: p.name, logo: p.logo, purpose: p.purpose, price: p.priceHidden ? 0 : p.price, quarterDiscount: p.quarterDiscount, yearDiscount: p.yearDiscount }))} />
       </div>
     </div>
   );

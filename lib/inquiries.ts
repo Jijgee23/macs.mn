@@ -67,6 +67,9 @@ const quoteSchema = z.object({
   company: optionalText(200),
   message: optionalText(2000),
   products: z.array(z.string().trim().max(120)).max(30).catch([]),
+  /** Users and billing period per system, keyed by product name. */
+  productUsers: z.record(z.string(), z.string()).catch({}),
+  productPeriods: z.record(z.string(), z.string()).catch({}),
 });
 
 const regNoText = z.string().trim().min(1, code("required")).transform((v) => v.replace(/\s+/g, "").toUpperCase());
@@ -226,12 +229,15 @@ export async function createQuote(input: unknown, locale: Locale, captchaToken: 
     // Only products the site actually lists are accepted.
     const { content } = await loadAllContent();
     const allowed = new Set([...content[locale].products.items.filter((p) => !p.hidden).map((p) => p.name)]);
-    parsed.data.products = [...new Set(parsed.data.products)].filter((p) => allowed.has(p));
+    const products = [...new Set(parsed.data.products)].filter((p) => allowed.has(p));
+    const { productUsers: usersByName, productPeriods: periodsByName, ...rest } = parsed.data;
+    const productUsers = products.map((name) => (/^\d{1,6}$/.test(usersByName[name]?.trim() ?? "") ? Math.max(1, Number(usersByName[name])) : 1));
+    const productPeriods = products.map((name) => billingPeriods.find((b) => b === periodsByName[name]) ?? "MONTH");
 
     if (ip && (await db.quoteRequest.count({ where: { ip, createdAt: { gte: since() } } })) >= RATE_LIMIT_MAX) {
       return { ok: false, error: "rateLimited" };
     }
-    const record = await db.quoteRequest.create({ data: { ...parsed.data, locale, ip } });
+    const record = await db.quoteRequest.create({ data: { ...rest, products, productUsers, productPeriods, locale, ip } });
     after(() => notifyNewQuote(record));
     return { ok: true };
   } catch (err) {

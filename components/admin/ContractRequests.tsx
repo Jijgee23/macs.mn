@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { loadEmailHistory } from "@/lib/sent-emails";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { formatMnt } from "@/lib/pricing";
@@ -17,8 +18,10 @@ import {
   TwoLine,
 } from "@/components/admin/Requests";
 import { DataTable, type TableRow } from "@/components/admin/DataTable";
-import { parseContractTemplate } from "@/lib/contract-template";
-import { RenewalContractSend } from "@/components/admin/RenewalContractSend";
+import { ContractDocPanel } from "@/components/admin/ContractDocPanel";
+import { CONTRACT_DOC_FIELDS } from "@/lib/contract-doc-fields";
+import { contractValues, savedDraft } from "@/lib/contract-docx";
+import { loadAllContent } from "@/lib/content";
 
 type Search = Promise<{ [key: string]: string | string[] | undefined }>;
 
@@ -53,7 +56,7 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
   const { status } = await searchParams;
   const filter = isStatus(status) ? status : undefined;
 
-  const [contracts, counts, templateRow] = await Promise.all([
+  const [contracts, counts, { content }] = await Promise.all([
     db.contractRequest.findMany({
       where: { kind, ...(filter && { status: filter }) },
       include: { logo: { select: { id: true, name: true } } },
@@ -61,11 +64,21 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
       take: 200,
     }),
     db.contractRequest.groupBy({ by: ["status"], where: { kind }, _count: true }),
-    kind === "RENEWAL"
-      ? db.contentSection.findUnique({ where: { key_locale: { key: "contract-template", locale: "all" } }, select: { data: true } })
-      : Promise.resolve(null),
+    loadAllContent(),
   ]);
-  const template = parseContractTemplate(templateRow?.data);
+  const drafts = await savedDraft(contracts.map((c) => c.id));
+  const history = await loadEmailHistory("contract", contracts.map((c) => c.id));
+  const listed = content.mn.products.items;
+  /** Values the contract template can take from a request; the rest are left for staff to fill in. */
+  /** Price data for re-pricing in the preview: only when the request has a single, visibly priced system. */
+  const docPricing = (c: (typeof contracts)[number]) => {
+    const item = c.products.length === 1 ? listed.find((p) => p.name === c.products[0]) : undefined;
+    return item && !item.priceHidden && item.price > 0 ? { price: item.price, quarterDiscount: item.quarterDiscount, yearDiscount: item.yearDiscount } : null;
+  };
+  const docDefaults = (c: (typeof contracts)[number]) => {
+    const auto = contractValues(c, listed);
+    return Object.fromEntries(CONTRACT_DOC_FIELDS.map((f) => [f.key, auto[f.key] ?? ""]));
+  };
 
   const rows: TableRow[] = contracts.map((c) => {
     const person = c.applicantType === "PERSON";
@@ -91,39 +104,8 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
         status: <StatusBadge status={c.status} />,
       },
       detail: (
-        <RequestDetail kind="contract" item={c} email={c.email} subject={kind === "RENEWAL" ? "MACS ERP — гэрээ сунгах хүсэлтийн хариу" : "MACS ERP — гэрээний хүсэлтийн хариу"}>
-          {kind === "RENEWAL" && (
-            <RenewalContractSend
-              id={c.id}
-              settings={template}
-              request={{
-                applicantType: c.applicantType,
-                orgName: c.orgName,
-                regNo: c.regNo,
-                businessArea: c.businessArea,
-                address: c.address,
-                phone: c.phone,
-                email: c.email,
-                approverName: `${c.approverLastName} ${c.approverFirstName}`.trim(),
-                approverPosition: c.approverPosition,
-                approverPhone: c.approverPhone,
-                approverEmail: c.approverEmail ?? "",
-                representativeName: `${c.repLastName} ${c.repFirstName}`.trim(),
-                representativePosition: c.repPosition,
-                representativePhone: c.repPhone,
-                representativeEmail: c.repEmail,
-                invoiceEmail: c.invoiceEmail,
-                smsPhone: c.smsPhone,
-                products: c.products,
-                userCount: c.userCount,
-                productUsers: c.productUsers,
-                productPeriods: c.productPeriods,
-                billingPeriod: c.billingPeriod,
-                totalPrice: c.totalPrice,
-                message: c.message ?? "",
-              }}
-            />
-          )}
+        <RequestDetail kind="contract" item={c} history={history.get(c.id)} email={c.email} subject={kind === "RENEWAL" ? "MACS ERP — гэрээ сунгах хүсэлтийн хариу" : "MACS ERP — гэрээний хүсэлтийн хариу"}>
+          <ContractDocPanel id={c.id} email={c.email} defaults={docDefaults(c)} saved={drafts.get(c.id) ?? null} pricing={docPricing(c)} />
           <DetailSection title={person ? "Хувь хүн" : "Компани"}>
             <DetailList
               rows={[

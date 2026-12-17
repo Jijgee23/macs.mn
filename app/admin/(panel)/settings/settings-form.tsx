@@ -17,14 +17,6 @@ export function ContractTemplateSettingsForm({ initial }: { initial: ContractTem
         <h2 className="font-semibold">Гэрээний маягтын мэдээлэл</h2>
         <p className="mt-1 text-xs leading-5 text-muted">Энд хадгалсан мэдээлэл A4 урьдчилан харах хэсэг болон сунгалтын имэйлд ашиглагдана.</p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Компанийн нэр" name="companyName" required defaultValue={initial.companyName} />
-        <Field label="Регистрийн дугаар" name="registrationNo" defaultValue={initial.registrationNo} />
-        <Field label="Утас" name="phone" defaultValue={initial.phone} />
-        <Field label="И-мэйл" name="email" type="email" defaultValue={initial.email} />
-        <Field label="Захирлын нэр" name="directorName" defaultValue={initial.directorName} />
-        <Field label="Хаяг" name="address" defaultValue={initial.address} />
-      </div>
       <div className="space-y-3 border-t border-line pt-4">
         <p className="text-sm font-semibold">Маягтад хэвлэх зураг</p>
         <UploadField label="Компанийн лого" name="logoUrl" value={media.logoUrl} onChange={(logoUrl) => setMedia((current) => ({ ...current, logoUrl }))} />
@@ -35,15 +27,6 @@ export function ContractTemplateSettingsForm({ initial }: { initial: ContractTem
       {state.ok && <p className="text-sm text-ok" role="status">Тохиргоо хадгалагдлаа.</p>}
       <button disabled={pending} className={adminButton}>{pending ? "Хадгалж байна…" : "Тохиргоо хадгалах"}</button>
     </form>
-  );
-}
-
-function Field({ label, name, defaultValue, type = "text", required = false }: { label: string; name: string; defaultValue: string; type?: string; required?: boolean }) {
-  return (
-    <label className="block text-sm font-medium">
-      {label}
-      <input name={name} type={type} required={required} defaultValue={defaultValue} className={`mt-1 ${adminInput}`} />
-    </label>
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Search, X } from "lucide-react";
 
 export type Column = {
   key: string;
@@ -44,6 +44,14 @@ export function DataTable({
 }) {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Wide drawer with the details in two columns; the choice is remembered. */
+  const [wide, setWide] = useState(true);
+  useEffect(() => setWide(localStorage.getItem("admin-detail-wide") !== "0"), []);
+  const toggleWide = () =>
+    setWide((w) => {
+      localStorage.setItem("admin-detail-wide", w ? "0" : "1");
+      return !w;
+    });
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -168,7 +176,7 @@ export function DataTable({
       {current && (
         <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <button type="button" aria-label="Хаах" tabIndex={-1} onClick={close} className="absolute inset-0 cursor-default bg-black/40 backdrop-blur-[2px]" />
-          <aside className="relative flex h-full w-full max-w-2xl flex-col border-l border-line bg-surface shadow-pop">
+          <aside className={`relative flex h-full w-full flex-col transition-[max-width] ${wide ? "max-w-full lg:max-w-[96vw]" : "max-w-2xl"} border-l border-line bg-surface shadow-pop`}>
             <header className="flex items-start gap-3 border-b border-line px-5 py-4">
               <div className="min-w-0 flex-1">
                 <h2 id={titleId} className="truncate text-lg font-bold">
@@ -197,6 +205,15 @@ export function DataTable({
                   <ChevronRight className="size-4" />
                 </button>
                 <button
+                  type="button"
+                  onClick={toggleWide}
+                  title={wide ? "Нарийсгах (нэг багана)" : "Томруулж 2 баганаар харах"}
+                  aria-pressed={wide}
+                  className="hidden size-8 items-center justify-center rounded-lg text-muted hover:bg-soft hover:text-ink lg:flex"
+                >
+                  {wide ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                </button>
+                <button
                   ref={closeRef}
                   type="button"
                   onClick={close}
@@ -207,7 +224,13 @@ export function DataTable({
                 </button>
               </div>
             </header>
-            <div className="flex-1 overflow-y-auto px-5 py-5">{current.detail}</div>
+            <div
+              className={`flex-1 overflow-y-auto px-5 py-5 ${
+                wide ? "lg:[&>div]:columns-2 lg:[&>div]:gap-8 lg:[&>div]:space-y-0 lg:[&>div>*]:mb-6 lg:[&>div>*]:break-inside-avoid" : ""
+              }`}
+            >
+              {current.detail}
+            </div>
             <footer className="border-t border-line px-5 py-2 text-xs text-muted">
               {index + 1} / {visible.length}
             </footer>

@@ -7,7 +7,6 @@ import { db } from "@/lib/db";
 import { periodTotal, type BillingPeriod } from "@/lib/pricing";
 import { isLocale, type Locale } from "@/lib/locale";
 import { renderHtml, renderText, type MailModel } from "@/lib/mail-template";
-import type { ContractTemplateSettings } from "@/lib/contract-template";
 
 /**
  * Each new request sends two emails from SMTP_FROM (no_reply@infosystems.mn):
@@ -286,7 +285,7 @@ export async function notifyNewQuote(quote: QuoteRequest) {
       { label: c.company, value: quote.company },
       { label: c.email, value: quote.email },
       { label: c.phone, value: quote.phone },
-      { label: c.products, value: quote.products.map(label.product).join(", ") },
+      { label: c.products, value: quote.products.map((n, i) => `${label.product(n)} · ${quote.productUsers[i] ?? 1} · ${c.periods[quote.productPeriods[i]] ?? quote.productPeriods[i] ?? ""}`).join(", ") },
     ],
     message: { label: c.message, value: quote.message },
   };
@@ -345,52 +344,22 @@ export async function notifyNewContract(contract: ContractRequest & { logo?: { i
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
-/** Sends the print-ready renewal form to the applicant after the admin confirms the preview. */
-export async function sendRenewalContractForm(contract: ContractRequest, settings: ContractTemplateSettings) {
+/** Emails the filled Word contract to the applicant (to the developer addresses outside production, like the renewal form). */
+export async function sendContractDocument(contract: ContractRequest, docx: Buffer, note: string, title: string) {
   const mailer = transport();
   if (!mailer) throw new Error("Имэйл серверийн тохиргоо байхгүй байна");
   const dev = process.env.NODE_ENV === "production" ? null : (process.env.DEV_MAIL_TO ?? "").split(/[\s,;]+/).filter(Boolean);
   const to = dev?.length ? dev : process.env.NODE_ENV === "production" ? [contract.email] : [];
   if (!to.length) throw new Error("Хөгжүүлэлтийн имэйл хаяг тохируулаагүй байна");
-  const origin = (process.env.SITE_URL ?? "https://macs.mn").replace(/\/$/, "");
-  const image = (url: string) => (url ? `${origin}${url}` : "");
-  const e = escapeHtml;
-  const logo = settings.logoUrl ? `<img src="${e(image(settings.logoUrl))}" alt="" style="max-width:150px;max-height:64px;object-fit:contain">` : "";
-  const stamp = settings.stampUrl ? `<img src="${e(image(settings.stampUrl))}" alt="Тамга" style="width:110px;height:110px;object-fit:contain">` : "";
-  const signature = settings.signatureUrl ? `<img src="${e(image(settings.signatureUrl))}" alt="Гарын үсэг" style="width:150px;height:70px;object-fit:contain">` : "";
-  const period = ({ MONTH: "Сараар", QUARTER: "Улирлаар", YEAR: "Жилээр" } as Record<string, string>)[contract.billingPeriod] ?? contract.billingPeriod;
-  const rows: [string, string][] = [
-    ["Хүсэлт гаргагчийн төрөл", contract.applicantType === "PERSON" ? "Хувь хүн" : "Байгууллага"],
-    [contract.applicantType === "PERSON" ? "Овог, нэр" : "Байгууллагын нэр", contract.orgName],
-    ["Регистрийн дугаар", contract.regNo],
-    ["Үйл ажиллагааны чиглэл", contract.businessArea || "—"],
-    ["Сунгах гэрээний дугаар", "____________________________"],
-    ["Хаяг", contract.address],
-    ["Холбоо барих утас", contract.phone],
-    ["И-мэйл", contract.email],
-    ["Захирал / эрх бүхий төлөөлөгч", `${contract.approverLastName} ${contract.approverFirstName}`.trim()],
-    ["Захирлын албан тушаал", contract.approverPosition || "—"],
-    ["Захирлын утас, и-мэйл", [contract.approverPhone, contract.approverEmail].filter(Boolean).join(" · ") || "—"],
-    ["Гэрээ хариуцах ажилтан", `${contract.repLastName} ${contract.repFirstName}`.trim()],
-    ["Ажилтны албан тушаал", contract.repPosition || "—"],
-    ["Ажилтны утас, и-мэйл", [contract.repPhone, contract.repEmail].filter(Boolean).join(" · ") || "—"],
-    ["Нэхэмжлэх хүлээн авах и-мэйл", contract.invoiceEmail || "—"],
-    ["Мессеж хүлээн авах утас", contract.smsPhone || "—"],
-    ["Үйлчилгээ", contract.products.join(", ")],
-    ["Сунгах хугацаа", "Эхлэх огноо: ____________ · Дуусах огноо: ____________"],
-    ["Хэрэглэгчийн тоо", contract.products.map((n, i) => `${n}: ${contract.productUsers[i] ?? contract.userCount}`).join(", ")],
-    ["Төлбөрийн хугацаа", contract.products.map((n, i) => `${n}: ${({ MONTH: "Сараар", QUARTER: "Улирлаар", YEAR: "Жилээр" } as Record<string, string>)[contract.productPeriods[i] ?? contract.billingPeriod] ?? ""}`).join(", ")],
-    ["Нэг хугацаанд төлөх дүн", contract.totalPrice == null ? "Үнийн санал шаардлагатай" : `${contract.totalPrice.toLocaleString("mn-MN")} ₮`],
-  ];
-  const requestNote = contract.message ? `<p style="margin-top:12px;font-size:11px;line-height:1.5"><strong>Нэмэлт тайлбар:</strong> ${e(contract.message).replace(/\n/g, "<br>")}</p>` : "";
-  const table = (items: [string, string][]) => `<table style="width:100%;border-collapse:collapse;font-size:10px">${items.map(([label, value]) => `<tr><td style="width:38%;padding:6px 8px;border:1px solid #d4d4d8;background:#fafafa;font-weight:bold">${e(label)}</td><td style="padding:6px 8px;border:1px solid #d4d4d8">${e(value)}</td></tr>`).join("")}</table>`;
-  const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:Arial,sans-serif;color:#18181b"><div style="padding:24px 12px"><div style="box-sizing:border-box;width:100%;max-width:794px;min-height:1123px;margin:0 auto;background:#fff;padding:46px 56px;border:1px solid #e4e4e7"><header style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #b91c1c;padding-bottom:16px">${logo}<div style="text-align:right;font-size:11px;line-height:1.6;color:#52525b"><strong>${e(settings.companyName)}</strong><br>${e(settings.registrationNo)}<br>${e(settings.address)}<br>${e(settings.phone)} · ${e(settings.email)}</div></header><h1 style="margin:24px 0 4px;text-align:center;font-size:20px">ГЭРЭЭ СУНГАХ МАЯГТ</h1><p style="text-align:center;color:#71717a;font-size:10px">Хүсэлтийн мэдээллийг баталгаажуулах зориулалттай · Огноо: ${new Intl.DateTimeFormat("mn-MN", { dateStyle: "long", timeZone: "Asia/Ulaanbaatar" }).format(new Date())}</p><p style="margin:18px 0 12px;font-size:11px;line-height:1.5">Сайн байна уу, ${e(contract.orgName)}. Гэрээ сунгах хүсэлтийн мэдээллээ шалгана уу. Засвар шаардлагатай бол манай байгууллагатай холбогдоно уу.</p><h2 style="margin:14px 0 6px;font-size:11px">1. ХАРИЛЦАГЧИЙН МЭДЭЭЛЭЛ</h2>${table(rows.slice(0, 8))}<h2 style="margin:12px 0 6px;font-size:11px">2. ҮЙЛЧИЛГЭЭ, ТӨЛБӨРИЙН НӨХЦӨЛ</h2>${table(rows.slice(16))}<h2 style="margin:12px 0 6px;font-size:11px">3. ЭРХ БҮХИЙ ТӨЛӨӨЛӨГЧ, ХОЛБОО БАРИХ МЭДЭЭЛЭЛ</h2>${table(rows.slice(8, 16))}${requestNote}<p style="margin-top:12px;font-size:9px;line-height:1.4;color:#52525b">Энэхүү маягт нь сунгах хүсэлтийн мэдээллийг нягтлахад зориулагдсан. Гэрээний хүчинтэй хугацаа болон бусад нөхцөлийг талуудын баталгаажуулсан гэрээнд тусгана.</p><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:32px;margin-top:24px;border-top:1px solid #d4d4d8;padding-top:12px;font-size:10px"><div style="width:50%"><strong>ҮЙЛЧИЛГЭЭ ҮЗҮҮЛЭГЧ</strong><p>${e(settings.companyName)}</p><p><strong>Захирал: ${e(settings.directorName || "________________")}</strong></p>${signature}<p>Гарын үсэг</p>${stamp}</div><div style="width:50%"><strong>ЗАХИАЛАГЧ</strong><p>${e(contract.orgName)}</p><p><strong>Төлөөлөгч: ${e(`${contract.approverLastName} ${contract.approverFirstName}`.trim() || "________________")}</strong></p><div style="height:60px;border-bottom:1px dashed #a1a1aa"></div><p>Гарын үсэг, тамга</p></div></div><p style="margin-top:18px;border-top:1px solid #e4e4e7;padding-top:10px;text-align:center;color:#71717a;font-size:9px">${e(settings.companyName)} · ${e(settings.address)}</p></div></div></body></html>`;
+  const filename = `${title}.docx`;
+  const body = `Сайн байна уу, ${contract.orgName}.\n\nТаны хүсэлтийн дагуу бэлтгэсэн гэрээг хавсралтаар илгээж байна. Шалгаад, зөвшөөрвөл гарын үсэг зурж, тамга дарж буцаан илгээнэ үү.${note ? `\n\n${note}` : ""}\n\nИнфосистемс ХХК`;
   await mailer.sendMail({
     from: process.env.SMTP_FROM ?? process.env.SMTP_USER,
     to,
-    subject: `${dev ? "[DEV] " : ""}Гэрээ сунгах хүсэлтийн маягт — ${contract.orgName}`,
-    text: `Сайн байна уу, ${contract.orgName}. Гэрээ сунгах хүсэлтийн мэдээллийг бүрэн агуулсан маягтыг хүргүүлж байна. Үйлчилгээ: ${contract.products.join(", ")}. Төлбөрийн хугацаа: ${period}. Нэг хугацаанд төлөх дүн: ${contract.totalPrice == null ? "Үнийн санал шаардлагатай" : `${contract.totalPrice.toLocaleString("mn-MN")} ₮`}.`,
-    html,
+    subject: `${dev ? "[DEV] " : ""}${title.replace(" - ", " — ")} · Програм ашиглах эрх, баталгаат үйлчилгээний гэрээ`,
+    text: body,
+    html: `<p>${escapeHtml(body).replace(/\n/g, "<br>")}</p>`,
+    attachments: [{ filename, content: docx, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
   });
 }
 

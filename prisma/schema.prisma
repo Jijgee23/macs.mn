@@ -55,6 +55,9 @@ model QuoteRequest {
   phone     String?
   /** Ids from quoteProductIds in content/common.ts */
   products  String[]
+  /** Users and billing period per chosen system, in the order of products. */
+  productUsers   Int[]    @default([])
+  productPeriods String[] @default([])
   message   String?
   status    RequestStatus @default(NEW)
   note      String?
@@ -258,4 +261,30 @@ model Media {
   name      String?
   createdAt DateTime @default(now())
   createdBy String?
+}
+
+/// An email an admin sent from the panel to the sender of a request (reply or contract), kept as history.
+model SentEmail {
+  id             String   @id @default(cuid())
+  /// "quote" | "contact" | "contract"
+  kind           String
+  requestId      String
+  toEmail        String
+  subject        String
+  body           String
+  /// File name of the attached document, if any
+  attachmentName String?
+  /// Email of the admin who sent it
+  sentBy         String
+  createdAt      DateTime @default(now())
+
+  @@index([kind, requestId, createdAt])
+}
+
+/// Fields staff filled in while preparing the Word contract of a request, so they can be reopened later.
+model ContractDraft {
+  requestId String   @id
+  values    Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
 }

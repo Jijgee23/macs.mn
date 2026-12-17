@@ -6,6 +6,7 @@ import { telHref } from "@/content/common";
 import { adminInput } from "./styles";
 import { SubmitButton } from "./SubmitButton";
 import { ReplyForm } from "./ReplyForm";
+import type { SentEmailRow } from "@/lib/sent-emails";
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
   NEW: "Шинэ",
@@ -145,6 +146,7 @@ export function RequestDetail({
   item,
   email,
   subject,
+  history = [],
   children,
 }: {
   kind: "quote" | "contact" | "contract";
@@ -153,6 +155,8 @@ export function RequestDetail({
   email?: string | null;
   /** Default subject of the reply. */
   subject?: string;
+  /** Emails already sent from the panel for this request, newest first. */
+  history?: SentEmailRow[];
   children: ReactNode;
 }) {
   return (
@@ -163,6 +167,28 @@ export function RequestDetail({
       </p>
 
       {children}
+
+      {history.length > 0 && (
+        <section>
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">Илгээсэн имэйлийн түүх ({history.length})</h3>
+          <ul className="space-y-2">
+            {history.map((h) => (
+              <li key={h.id}>
+                <details className="rounded-xl border border-line bg-surface px-3 py-2 text-sm">
+                  <summary className="cursor-pointer list-none">
+                    <span className="block font-medium">{h.subject}</span>
+                    <span className="block text-xs text-muted">
+                      {dateFormat.format(h.createdAt)} · {h.toEmail} · {h.sentBy}
+                      {h.attachmentName && ` · 📎 ${h.attachmentName}`}
+                    </span>
+                  </summary>
+                  <p className="mt-2 border-t border-line pt-2 whitespace-pre-line">{h.body}</p>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <ReplyForm kind={kind} id={item.id} to={email ?? null} defaultSubject={subject ?? "MACS ERP — таны хүсэлтийн хариу"} />
 

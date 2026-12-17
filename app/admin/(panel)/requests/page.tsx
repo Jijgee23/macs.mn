@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { loadEmailHistory } from "@/lib/sent-emails";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { inquiryLabels } from "@/lib/mail";
@@ -30,9 +31,13 @@ async function QuoteList({ searchParams }: { searchParams: PageProps<"/admin/req
     inquiryLabels(),
   ]);
 
+  const history = await loadEmailHistory("quote", quotes.map((q) => q.id));
+
   const rows: TableRow[] = quotes.map((q) => {
     const title = q.company ?? q.name ?? q.email ?? q.phone ?? "Нэргүй";
     const products = q.products.map(label.product);
+    const periodName: Record<string, string> = { MONTH: "Сараар", QUARTER: "Улирлаар", YEAR: "Жилээр" };
+    const detailItems = q.products.map((n, i) => `${label.product(n)} · ${q.productUsers[i] ?? 1} хэрэглэгч · ${periodName[q.productPeriods[i]] ?? "Сараар"}`);
     return {
       id: q.id,
       title,
@@ -48,7 +53,7 @@ async function QuoteList({ searchParams }: { searchParams: PageProps<"/admin/req
         status: <StatusBadge status={q.status} />,
       },
       detail: (
-        <RequestDetail kind="quote" item={q} email={q.email} subject="MACS ERP — таны үнийн саналын хариу">
+        <RequestDetail kind="quote" item={q} history={history.get(q.id)} email={q.email} subject="MACS ERP — таны үнийн саналын хариу">
           <DetailSection title="Холбоо барих">
             <ContactLinks email={q.email} phone={q.phone} />
             <div className="mt-3">
@@ -57,7 +62,7 @@ async function QuoteList({ searchParams }: { searchParams: PageProps<"/admin/req
           </DetailSection>
           {products.length > 0 && (
             <DetailSection title="Сонирхсон бүтээгдэхүүн">
-              <Chips items={products} />
+              <Chips items={detailItems} />
             </DetailSection>
           )}
           {q.message && (

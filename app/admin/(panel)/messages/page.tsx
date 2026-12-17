@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { loadEmailHistory } from "@/lib/sent-emails";
 import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { inquiryLabels } from "@/lib/mail";
@@ -30,6 +31,8 @@ async function MessageList({ searchParams }: { searchParams: PageProps<"/admin/m
     inquiryLabels(),
   ]);
 
+  const history = await loadEmailHistory("contact", messages.map((m) => m.id));
+
   const rows: TableRow[] = messages.map((m) => {
     const title = m.name ?? m.email ?? m.phone ?? "Нэргүй";
     const topic = label.topic(m.topic);
@@ -48,7 +51,7 @@ async function MessageList({ searchParams }: { searchParams: PageProps<"/admin/m
         status: <StatusBadge status={m.status} />,
       },
       detail: (
-        <RequestDetail kind="contact" item={m} email={m.email} subject="MACS ERP — таны санал хүсэлтийн хариу">
+        <RequestDetail kind="contact" item={m} history={history.get(m.id)} email={m.email} subject="MACS ERP — таны санал хүсэлтийн хариу">
           <DetailSection title="Илгээгч">
             <ContactLinks email={m.email} phone={m.phone} />
             <div className="mt-3">

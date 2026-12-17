@@ -1,35 +1,14 @@
-/** Admin-managed company details used on the renewal contract form. */
+/** Pictures placed on the Word contract: kept in Settings, stored as Media (/media/<id>). */
 export type ContractTemplateSettings = {
-  companyName: string;
-  registrationNo: string;
-  address: string;
-  phone: string;
-  email: string;
-  directorName: string;
   logoUrl: string;
   stampUrl: string;
   signatureUrl: string;
 };
 
-export const DEFAULT_CONTRACT_TEMPLATE: ContractTemplateSettings = {
-  companyName: "Infosystems LLC",
-  registrationNo: "",
-  address: "",
-  phone: "",
-  email: "contact@infosystems.mn",
-  directorName: "",
-  logoUrl: "",
-  stampUrl: "",
-  signatureUrl: "",
-};
+export const DEFAULT_CONTRACT_TEMPLATE: ContractTemplateSettings = { logoUrl: "", stampUrl: "", signatureUrl: "" };
 
 export function parseContractTemplate(value: unknown): ContractTemplateSettings {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return DEFAULT_CONTRACT_TEMPLATE;
-  const data = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(DEFAULT_CONTRACT_TEMPLATE).map((key) => [
-      key,
-      typeof data[key] === "string" ? data[key] : DEFAULT_CONTRACT_TEMPLATE[key as keyof ContractTemplateSettings],
-    ]),
-  ) as ContractTemplateSettings;
+  const data = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  const pick = (key: keyof ContractTemplateSettings) => (typeof data[key] === "string" && /^\/media\/[a-zA-Z0-9_-]+$/.test(data[key] as string) ? (data[key] as string) : "");
+  return { logoUrl: pick("logoUrl"), stampUrl: pick("stampUrl"), signatureUrl: pick("signatureUrl") };
 }

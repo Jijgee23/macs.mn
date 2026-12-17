@@ -42,7 +42,7 @@ const groups = [
   {
     title: "Тохиргоо",
     links: [
-      { href: "/admin/settings", label: "Гэрээний маягт", icon: SlidersHorizontal },
+      { href: "/admin/settings", label: "Гэрээний тохиргоо", icon: SlidersHorizontal },
       { href: "/admin/notify", label: "Мэдэгдлийн имэйл", icon: Bell },
       { href: "/admin/users", label: "Админ эрхүүд", icon: Users },
     ],

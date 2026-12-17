@@ -38,7 +38,7 @@ type Props = {
   errors: Record<FormErrorCode, string>;
   recaptchaSiteKey: string | null;
   /** Products listed on the site (managed in the admin). price is 0 when it is hidden or not set. */
-  products: (Priced & { name: string; logo?: string })[];
+  products: (Priced & { name: string; logo?: string; purpose: string })[];
 };
 
 export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSiteKey, products }: Props) {
@@ -292,7 +292,7 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
                 key={p.name}
                 name={p.name}
                 logo={p.logo}
-                note={p.price > 0 ? `${formatMnt(p.price)} / ${t.perUserMonth}` : t.quoteTag}
+                note={p.price > 0 ? `${formatMnt(p.price)} / ${t.perUserMonth}` : p.purpose || t.quoteTag}
                 selected={chosen.includes(p.name)}
                 users={usersBy[p.name] ?? ""}
                 usersLabel={t.userCount}

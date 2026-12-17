@@ -12,7 +12,7 @@ export type QuoteFormState = {
   error?: FormErrorCode;
   errors?: Partial<Record<Field, FormErrorCode[]>>;
   /** Echoed back so the form keeps what the visitor typed after React resets it. */
-  values?: Record<Field, string> & { products: string[] };
+  values?: Record<Field, string> & { products: string[]; productUsers: Record<string, string>; productPeriods: Record<string, string> };
 };
 
 /** Validates and stores the quote form, then emails the team (lib/inquiries.ts). */
@@ -23,13 +23,16 @@ export async function submitQuote(_prev: QuoteFormState, formData: FormData): Pr
   }
 
   const text = (key: string) => String(formData.get(key) ?? "");
+  const products = formData.getAll("products").map(String);
   const values = {
     email: text("email"),
     phone: text("phone"),
     name: text("name"),
     company: text("company"),
     message: text("message"),
-    products: formData.getAll("products").map(String),
+    products,
+    productUsers: Object.fromEntries(products.map((name) => [name, text(`users:${name}`).trim()])),
+    productPeriods: Object.fromEntries(products.map((name) => [name, text(`period:${name}`)])),
   };
 
   const lang = text("lang");

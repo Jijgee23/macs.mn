@@ -1,12 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { submitQuote, type QuoteFormState } from "./actions";
 import type { FormErrorCode } from "@/content/common";
 import { FieldError, FormSuccess, Honeypot, inputClass } from "@/components/FormParts";
 import { Recaptcha } from "@/components/Recaptcha";
 import type { SiteContent } from "@/content/schema";
 import type { Locale } from "@/lib/locale";
+import { SystemOption } from "../gereenii-huselt/SystemOption";
+import type { ContractCopy } from "../gereenii-huselt/copy";
+import { billingPeriods, discountOf, formatMnt, type BillingPeriod, type Priced } from "@/lib/pricing";
 
 const initialState: QuoteFormState = { ok: false };
 
@@ -16,12 +19,19 @@ type Props = {
   success: SiteContent["quote"]["success"];
   errors: Record<FormErrorCode, string>;
   recaptchaSiteKey: string | null;
-  /** Names of the products listed on the site (managed in the admin). */
-  productNames: string[];
+  /** Products listed on the site (managed in the admin); price is 0 when hidden or not set. */
+  products: (Priced & { name: string; logo?: string; purpose: string })[];
+  /** Labels shared with the contract form (users, billing period, discounts). */
+  c: ContractCopy;
 };
 
-export function QuoteForm({ locale, t, success, errors, recaptchaSiteKey, productNames }: Props) {
+export function QuoteForm({ locale, t, success, errors, recaptchaSiteKey, products, c }: Props) {
   const [state, formAction, pending] = useActionState(submitQuote, initialState);
+  const [chosen, setChosen] = useState<string[]>(state.values?.products ?? []);
+  const [usersBy, setUsersBy] = useState<Record<string, string>>(state.values?.productUsers ?? {});
+  const [periodBy, setPeriodBy] = useState<Record<string, BillingPeriod>>(() =>
+    Object.fromEntries(Object.entries(state.values?.productPeriods ?? {}).map(([n, v]) => [n, billingPeriods.find((p) => p === v) ?? "MONTH"])),
+  );
 
   if (state.ok) {
     return <FormSuccess {...success} />;
@@ -93,21 +103,29 @@ export function QuoteForm({ locale, t, success, errors, recaptchaSiteKey, produc
 
       <fieldset className="mt-6">
         <legend className="text-sm font-medium">{t.productsLegend}</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {productNames.map((name) => (
-            <label
-              key={name}
-              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line px-3.5 py-2.5 text-sm transition-colors hover:border-line-strong has-checked:border-brand has-checked:bg-brand-soft"
-            >
-              <input
-                type="checkbox"
-                name="products"
-                value={name}
-                defaultChecked={v?.products.includes(name)}
-                className="size-4 accent-[#b91c1c]"
-              />
-              {name}
-            </label>
+        <div className="mt-2 grid gap-1.5">
+          {products.map((p) => (
+            <SystemOption
+              key={p.name}
+              name={p.name}
+              logo={p.logo}
+              note={p.price > 0 ? `${formatMnt(p.price)} / ${c.perUserMonth}` : p.purpose || c.quoteTag}
+              selected={chosen.includes(p.name)}
+              users={usersBy[p.name] ?? ""}
+              usersLabel={c.userCount}
+              onSelect={(on) => {
+                setChosen((l) => (on ? [...l, p.name] : l.filter((n) => n !== p.name)));
+                if (on) setUsersBy((u) => ({ ...u, [p.name]: u[p.name] || "1" }));
+              }}
+              period={periodBy[p.name] ?? "MONTH"}
+              periodLabel={c.period}
+              periodOptions={billingPeriods.map((id) => {
+                const off = p.price > 0 ? discountOf(p, id) : 0;
+                return { id, label: c.periods[id], sub: off > 0 ? c.discount.replace("{n}", String(off)) : undefined };
+              })}
+              onPeriod={(id) => setPeriodBy((m) => ({ ...m, [p.name]: id as BillingPeriod }))}
+              onUsers={(n) => setUsersBy((u) => ({ ...u, [p.name]: n }))}
+            />
           ))}
         </div>
       </fieldset>

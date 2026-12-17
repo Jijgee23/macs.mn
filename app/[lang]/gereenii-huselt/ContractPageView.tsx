@@ -66,6 +66,7 @@ export async function ContractPageView({ kind }: { kind: RequestKind }) {
             .map((p) => ({
               name: p.name,
               logo: p.logo,
+              purpose: p.purpose,
               price: p.priceHidden ? 0 : p.price,
               quarterDiscount: p.quarterDiscount,
               yearDiscount: p.yearDiscount,
