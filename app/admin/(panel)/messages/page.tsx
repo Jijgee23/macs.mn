@@ -48,7 +48,7 @@ async function MessageList({ searchParams }: { searchParams: PageProps<"/admin/m
         status: <StatusBadge status={m.status} />,
       },
       detail: (
-        <RequestDetail kind="contact" item={m}>
+        <RequestDetail kind="contact" item={m} email={m.email} subject="MACS ERP — таны санал хүсэлтийн хариу">
           <DetailSection title="Илгээгч">
             <ContactLinks email={m.email} phone={m.phone} />
             <div className="mt-3">

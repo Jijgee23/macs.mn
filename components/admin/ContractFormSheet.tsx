@@ -20,6 +20,8 @@ export type RenewalFormData = {
   smsPhone: string;
   products: string[];
   userCount: number;
+  productUsers?: number[];
+  productPeriods?: string[];
   billingPeriod: string;
   totalPrice: number | null;
   message: string;
@@ -41,8 +43,8 @@ export function ContractFormSheet({ settings, request }: { settings: ContractTem
   const serviceRows: [string, string][] = [
     ["Үйлчилгээ", request.products.join(", ") || "—"],
     ["Сунгах хугацаа", "Эхлэх огноо: ____________ · Дуусах огноо: ____________"],
-    ["Хэрэглэгчийн тоо", String(request.userCount)],
-    ["Төлбөрийн хугацаа", periods[request.billingPeriod] ?? request.billingPeriod],
+    ["Хэрэглэгчийн тоо", request.products.map((n, i) => `${n}: ${request.productUsers?.[i] ?? request.userCount}`).join(", ") || String(request.userCount)],
+    ["Төлбөрийн хугацаа", request.products.map((n, i) => `${n}: ${periods[request.productPeriods?.[i] ?? request.billingPeriod] ?? ""}`).join(", ") || (periods[request.billingPeriod] ?? request.billingPeriod)],
     ["Нэг хугацаанд төлөх дүн", request.totalPrice == null ? "Үнийн санал шаардлагатай" : `${request.totalPrice.toLocaleString("mn-MN")} ₮`],
   ];
   const personRows: [string, string][] = [

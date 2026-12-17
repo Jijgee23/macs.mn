@@ -69,7 +69,9 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
 
   const rows: TableRow[] = contracts.map((c) => {
     const person = c.applicantType === "PERSON";
-    const period = PERIODS[c.billingPeriod] ?? c.billingPeriod;
+    const periodOf = (i: number) => PERIODS[c.productPeriods?.[i] ?? c.billingPeriod] ?? c.billingPeriod;
+    const periods = [...new Set(c.products.map((_, i) => periodOf(i)))];
+    const period = periods.length > 1 ? "Хугацаа өөр өөр" : (periods[0] ?? PERIODS[c.billingPeriod] ?? c.billingPeriod);
     const person2 = (last: string, first: string, ...rest: (string | null)[]) => [`${last} ${first}`, ...rest].filter(Boolean).join(", ");
     return {
       id: c.id,
@@ -89,7 +91,7 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
         status: <StatusBadge status={c.status} />,
       },
       detail: (
-        <RequestDetail kind="contract" item={c}>
+        <RequestDetail kind="contract" item={c} email={c.email} subject={kind === "RENEWAL" ? "MACS ERP — гэрээ сунгах хүсэлтийн хариу" : "MACS ERP — гэрээний хүсэлтийн хариу"}>
           {kind === "RENEWAL" && (
             <RenewalContractSend
               id={c.id}
@@ -114,6 +116,8 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
                 smsPhone: c.smsPhone,
                 products: c.products,
                 userCount: c.userCount,
+                productUsers: c.productUsers,
+                productPeriods: c.productPeriods,
                 billingPeriod: c.billingPeriod,
                 totalPrice: c.totalPrice,
                 message: c.message ?? "",
@@ -179,8 +183,8 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
             <div className="mt-3">
               <DetailList
                 rows={[
-                  ["Хэрэглэгчийн тоо", c.userCount],
-                  ["Төлбөрийн хугацаа", period],
+                  ["Хэрэглэгчийн тоо", c.products.map((n, i) => `${n}: ${c.productUsers?.[i] ?? c.userCount}`).join(", ") || c.userCount],
+                  ["Төлбөрийн хугацаа", c.products.map((n, i) => `${n}: ${periodOf(i)}`).join(", ") || period],
                   ["Төлөх дүн", c.totalPrice != null ? formatMnt(c.totalPrice) : null],
                 ]}
               />

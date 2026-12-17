@@ -23,8 +23,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Uploaded images (app/media/[id]/route.ts) and the sitemap aren't localized.
-  if (pathname.startsWith("/media/") || pathname === "/sitemap.xml") {
+  // Uploaded images (app/media/[id]/route.ts), API routes and the sitemap aren't localized.
+  if (pathname.startsWith("/media/") || pathname.startsWith("/api/") || pathname === "/sitemap.xml") {
     return NextResponse.next();
   }
 

@@ -1,14 +1,21 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { Building2, User } from "lucide-react";
 import { submitContract, type ContractFormState } from "./actions";
 import type { ContractCopy, ContractField } from "./copy";
 import type { FormErrorCode } from "@/content/common";
-import { FieldError, FormSuccess, Honeypot, inputClass } from "@/components/FormParts";
-import { billingPeriods, discountOf, formatMnt, periodTotal, type BillingPeriod, type Priced } from "@/lib/pricing";
+import { FieldError, FormSuccess, Honeypot, inputClass as baseInput } from "@/components/FormParts";
+import { MONTHS, billingPeriods, discountOf, formatMnt, periodTotal, type BillingPeriod, type Priced } from "@/lib/pricing";
+import { SystemOption } from "./SystemOption";
 import { Recaptcha } from "@/components/Recaptcha";
 import type { Locale } from "@/lib/locale";
+
+/** Compact inputs: this form is long, so fields are smaller and several share a row. */
+const inputClass = baseInput.replace("px-3.5 py-2.5 text-base", "px-3 py-1.5 text-sm").replace("rounded-xl", "rounded-lg").replace("mt-1.5", "mt-1");
+
+/** The «Төлөх дүн» summary is hidden for now. */
+const SHOW_PRICE_SUMMARY = false;
 
 const initialState: ContractFormState = { ok: false };
 
@@ -31,17 +38,60 @@ type Props = {
   errors: Record<FormErrorCode, string>;
   recaptchaSiteKey: string | null;
   /** Products listed on the site (managed in the admin). price is 0 when it is hidden or not set. */
-  products: (Priced & { name: string })[];
+  products: (Priced & { name: string; logo?: string })[];
 };
 
 export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSiteKey, products }: Props) {
   const [state, formAction, pending] = useActionState(submitContract, initialState);
   const [kind, setKind] = useState<Kind>(state.values?.type === "PERSON" ? "PERSON" : "ORG");
   const [chosen, setChosen] = useState<string[]>(state.values?.products ?? []);
-  const [userCount, setUserCount] = useState(state.values?.userCount ?? "");
-  const [period, setPeriod] = useState<BillingPeriod>(
-    billingPeriods.find((p) => p === state.values?.billingPeriod) ?? "MONTH",
+  const [usersBy, setUsersBy] = useState<Record<string, string>>(state.values?.productUsers ?? {});
+  const [periodBy, setPeriodBy] = useState<Record<string, BillingPeriod>>(() =>
+    Object.fromEntries(Object.entries(state.values?.productPeriods ?? {}).map(([n, v]) => [n, billingPeriods.find((p) => p === v) ?? "MONTH"])),
   );
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const [regNo, setRegNo] = useState(state.values?.regNo ?? "");
+  const [lookup, setLookup] = useState<"idle" | "loading" | "found" | "missing">("idle");
+  /** Names the visitor typed themselves are never overwritten by a lookup. */
+  const edited = useRef(new Set<string>());
+
+  // A complete register number fetches its registered name: the organization name, or the individual's last/first name.
+  useEffect(() => {
+    const clean = regNo.replace(/\s+/g, "").toUpperCase();
+    const isOrg = /^\d{7}$/.test(clean);
+    if (!isOrg && !/^\p{L}{2}\d{8}$/u.test(clean)) {
+      setLookup("idle");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLookup("loading");
+      try {
+        const res = await fetch(`/api/regno?regno=${encodeURIComponent(clean)}`, { signal: controller.signal });
+        const { name } = (await res.json()) as { name?: string | null };
+        if (!res.ok || !name) return setLookup("missing");
+        const fill = (field: string, value: string) => {
+          const el = formRef.current?.querySelector<HTMLInputElement>(`input[name="${field}"]:not(:disabled)`);
+          if (el && !edited.current.has(field)) el.value = value;
+        };
+        if (isOrg) fill("orgName", name);
+        else {
+          const parts = name.split(/[\s.]+/).filter(Boolean);
+          const first = parts.length > 1 ? parts.pop()! : (parts[0] ?? "");
+          fill("personFirstName", first);
+          fill("personLastName", parts.length ? parts.join(" ") : "");
+        }
+        setLookup("found");
+      } catch {
+        if (!controller.signal.aborted) setLookup("idle");
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [regNo]);
 
   if (state.ok) {
     return <FormSuccess title={t.successTitle} body={t.successBody} />;
@@ -82,25 +132,30 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
    */
   const section = (title: string, children: React.ReactNode, opts: { first?: boolean; off?: boolean } = {}) => (
     <fieldset
-      className={opts.first ? "" : "mt-8 border-t border-line pt-6"}
+      className={opts.first ? "" : "mt-5 border-t border-line pt-4"}
       hidden={opts.off}
       disabled={opts.off}
     >
-      <legend className="mb-4 text-base font-bold">{title}</legend>
+      <legend className="mb-2.5 text-sm font-bold">{title}</legend>
       {children}
     </fieldset>
   );
 
+  const lookupHint = (hint: string) => (lookup === "loading" ? t.lookupLoading : lookup === "found" ? t.lookupFound : lookup === "missing" ? t.lookupMissing : hint);
+
   const chosenProducts = products.filter((p) => chosen.includes(p.name));
-  const users = /^\d{1,6}$/.test(userCount.trim()) ? Number(userCount) : 0;
-  /** Amounts are shown only when every chosen product has a (visible) price. */
+  const usersOf = (name: string) => (/^\d{1,6}$/.test((usersBy[name] ?? "").trim()) ? Number(usersBy[name]) : 0);
+  /** Every chosen system gets its own line: its amount, or a quote tag when it has no (visible) price. */
+  const periodOf = (name: string): BillingPeriod => periodBy[name] ?? "MONTH";
+  const priced = chosenProducts.filter((p) => p.price > 0 && usersOf(p.name) >= 1);
   const summary =
-    chosenProducts.length > 0 && users >= 1 && chosenProducts.every((p) => p.price > 0)
+    chosenProducts.length > 0 && chosenProducts.every((p) => usersOf(p.name) >= 1)
       ? (() => {
-          const lines = chosenProducts.map((p) => ({ name: p.name, total: periodTotal(p, users, period) }));
-          const total = lines.reduce((sum, l) => sum + l.total, 0);
-          const monthly = chosenProducts.reduce((sum, p) => sum + periodTotal(p, users, "MONTH") * (period === "QUARTER" ? 3 : period === "YEAR" ? 12 : 1), 0);
-          return { lines, total, saving: Math.max(0, monthly - total) };
+          const lines = chosenProducts.map((p) => ({ name: p.name, users: usersOf(p.name), period: periodOf(p.name), total: p.price > 0 ? periodTotal(p, usersOf(p.name), periodOf(p.name)) : null }));
+          const total = priced.reduce((sum, p) => sum + periodTotal(p, usersOf(p.name), periodOf(p.name)), 0);
+          const saving = priced.reduce((sum, p) => sum + periodTotal(p, usersOf(p.name), "MONTH") * MONTHS[periodOf(p.name)] - periodTotal(p, usersOf(p.name), periodOf(p.name)), 0);
+          const uniform = chosenProducts.every((p) => periodOf(p.name) === periodOf(chosenProducts[0].name));
+          return { lines, total, saving: Math.max(0, saving), uniform, partial: priced.length < chosenProducts.length };
         })()
       : null;
 
@@ -110,17 +165,26 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
   ];
 
   return (
-    <form action={formAction} className="rounded-3xl border border-line bg-surface p-6 shadow-pop sm:p-8" noValidate>
+    <form
+      ref={formRef}
+      action={formAction}
+      onInput={(ev) => {
+        const el = ev.target as HTMLInputElement;
+        if (el.name === "regNo") setRegNo(el.value);
+        else if (ev.isTrusted && ["orgName", "personFirstName", "personLastName"].includes(el.name)) edited.current.add(el.name);
+      }}
+      className="rounded-2xl border border-line bg-surface p-4 shadow-pop sm:p-5" noValidate>
       <input type="hidden" name="lang" value={locale} />
       <input type="hidden" name="kind" value={requestKind} />
 
-      <fieldset>
-        <legend className="mb-3 text-base font-bold">{t.whoTitle}</legend>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t.whoTitle}>
+      <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <legend className="sr-only">{t.whoTitle}</legend>
+        <span className="text-sm font-bold" aria-hidden>{t.whoTitle}</span>
+        <div className="grid min-w-52 flex-1 grid-cols-2 gap-1.5 sm:max-w-sm" role="radiogroup" aria-label={t.whoTitle}>
           {kinds.map(({ id, label, Icon }) => (
             <label
               key={id}
-              className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-line px-3.5 py-3 text-sm font-semibold transition-colors hover:border-line-strong has-checked:border-brand has-checked:bg-brand-soft has-checked:text-brand"
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-1 text-xs font-semibold transition-colors hover:border-line-strong has-checked:border-brand has-checked:bg-brand-soft has-checked:text-brand"
             >
               <input
                 type="radio"
@@ -130,7 +194,7 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
                 onChange={() => setKind(id)}
                 className="sr-only"
               />
-              <Icon className="size-4" aria-hidden />
+              <Icon className="size-3.5" aria-hidden />
               {label}
             </label>
           ))}
@@ -139,11 +203,14 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
 
       {section(
         t.org,
-        <div className="grid gap-5 sm:grid-cols-2">
-          {field("regNo", t.regNo, { inputMode: "numeric", hint: t.regNoHintOrg })}
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-3">
+          {field("regNo", t.regNo, { inputMode: "numeric", hint: lookupHint(t.regNoHintOrg) })}
           {field("orgName", t.orgName, { autoComplete: "organization" })}
-          <div className="sm:col-span-2">{field("businessArea", t.businessArea)}</div>
-          <label className="block text-sm font-medium sm:col-span-2">
+          {field("businessArea", t.businessArea)}
+          <div className="sm:col-span-3">{field("address", t.address, { autoComplete: "street-address" })}</div>
+          {field("phone", t.phone, { type: "tel", autoComplete: "tel", inputMode: "tel", placeholder: t.phonePlaceholder })}
+          {field("email", t.email, { type: "email", autoComplete: "email" })}
+          <label className="block text-sm font-medium sm:col-span-3">
             {t.logo} <span className="font-normal text-muted">({t.optional})</span>
             <input
               name="logo"
@@ -162,8 +229,8 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
 
       {section(
         t.person,
-        <div className="grid gap-5 sm:grid-cols-3">
-          {field("regNo", t.regNo, { hint: t.regNoHintPerson })}
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-3">
+          {field("regNo", t.regNo, { hint: lookupHint(t.regNoHintPerson) })}
           {field("personLastName", t.lastName, { autoComplete: "family-name" })}
           {field("personFirstName", t.firstName, { autoComplete: "given-name" })}
         </div>,
@@ -171,17 +238,18 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
       )}
 
       {section(
-        person ? t.contactPerson : t.contact,
-        <div className="grid gap-5 sm:grid-cols-2">
-          <div className="sm:col-span-2">{field("address", t.address, { autoComplete: "street-address" })}</div>
+        t.contactPerson,
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-3">
+          <div className="sm:col-span-3">{field("address", t.address, { autoComplete: "street-address" })}</div>
           {field("phone", t.phone, { type: "tel", autoComplete: "tel", inputMode: "tel", placeholder: t.phonePlaceholder })}
           {field("email", t.email, { type: "email", autoComplete: "email" })}
         </div>,
+        { off: !person },
       )}
 
       {section(
         t.director,
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {field("directorLastName", t.lastName)}
           {field("directorFirstName", t.firstName)}
           {field("directorPhone", t.phone, { type: "tel", autoComplete: "off", inputMode: "tel", placeholder: t.phonePlaceholder })}
@@ -192,19 +260,19 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
 
       {section(
         t.representative,
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {field("repLastName", t.lastName)}
           {field("repFirstName", t.firstName)}
           {field("repPosition", t.position)}
           {field("repPhone", t.phone, { type: "tel", autoComplete: "off", inputMode: "tel", placeholder: t.phonePlaceholder })}
-          <div className="sm:col-span-2">{field("repEmail", t.email, { type: "email", autoComplete: "off" })}</div>
+          <div className="sm:col-span-2 lg:col-span-4">{field("repEmail", t.email, { type: "email", autoComplete: "off" })}</div>
         </div>,
         { off: person },
       )}
 
       {section(
         t.billing,
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-2">
           {field("invoiceEmail", t.invoiceEmail, { type: "email", autoComplete: "off" })}
           {field("smsPhone", t.smsPhone, { type: "tel", autoComplete: "off", inputMode: "tel", placeholder: t.phonePlaceholder })}
         </div>,
@@ -218,113 +286,70 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
             {t.products} <span className="text-brand">*</span>
           </p>
           <p className="text-xs text-muted">{t.productsHint}</p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2" aria-describedby={e.products ? "products-error" : undefined}>
+          <div className="mt-1.5 grid gap-1.5 " aria-describedby={e.products ? "products-error" : undefined}>
             {products.map((p) => (
-              <label
+              <SystemOption
                 key={p.name}
-                className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line px-3.5 py-2.5 text-sm transition-colors hover:border-line-strong has-checked:border-brand has-checked:bg-brand-soft"
-              >
-                <input
-                  type="checkbox"
-                  name="products"
-                  value={p.name}
-                  checked={chosen.includes(p.name)}
-                  onChange={(ev) =>
-                    setChosen((c) => (ev.target.checked ? [...c, p.name] : c.filter((n) => n !== p.name)))
-                  }
-                  className="size-4 accent-[#b91c1c]"
-                />
-                <span className="min-w-0 flex-1">
-                  {p.name}
-                  {p.price > 0 && (
-                    <span className="block text-xs text-muted">
-                      {formatMnt(p.price)} / {t.perUserMonth}
-                    </span>
-                  )}
-                </span>
-              </label>
+                name={p.name}
+                logo={p.logo}
+                note={p.price > 0 ? `${formatMnt(p.price)} / ${t.perUserMonth}` : t.quoteTag}
+                selected={chosen.includes(p.name)}
+                users={usersBy[p.name] ?? ""}
+                usersLabel={t.userCount}
+                invalid={!!e.userCount}
+                onSelect={(on) => {
+                  setChosen((c) => (on ? [...c, p.name] : c.filter((n) => n !== p.name)));
+                  if (on) setUsersBy((u) => ({ ...u, [p.name]: u[p.name] || "1" }));
+                }}
+                period={periodOf(p.name)}
+                periodLabel={t.period}
+                periodOptions={billingPeriods.map((id) => {
+                  const off = discountRange([p], id);
+                  return { id, label: t.periods[id], sub: off ? t.discount.replace("{n}", off) : undefined };
+                })}
+                onPeriod={(id) => setPeriodBy((m) => ({ ...m, [p.name]: id as BillingPeriod }))}
+                onUsers={(n) => setUsersBy((u) => ({ ...u, [p.name]: n }))}
+              />
             ))}
           </div>
           <FieldError id="products-error" codes={e.products} messages={errors} />
+          <FieldError id="userCount-error" codes={e.userCount} messages={errors} />
 
-          <div className="mt-5 sm:max-w-xs">
-            <label className="block text-sm font-medium">
-              {t.userCount} <span className="text-brand">*</span>
-              <input
-                name="userCount"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                required
-                value={userCount}
-                onChange={(ev) => setUserCount(ev.target.value)}
-                className={inputClass}
-                aria-invalid={!!e.userCount}
-                aria-describedby={e.userCount ? "userCount-error" : undefined}
-              />
-              <FieldError id="userCount-error" codes={e.userCount} messages={errors} />
-            </label>
-          </div>
-
-          <fieldset className="mt-5">
-            <legend className="text-sm font-medium">{t.period}</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t.period}>
-              {billingPeriods.map((id) => {
-                const off = discountRange(chosenProducts, id);
-                return (
-                  <label
-                    key={id}
-                    className="flex cursor-pointer flex-col rounded-xl border border-line px-3.5 py-2.5 text-sm font-semibold transition-colors hover:border-line-strong has-checked:border-brand has-checked:bg-brand-soft has-checked:text-brand"
-                  >
-                    <input
-                      type="radio"
-                      name="billingPeriod"
-                      value={id}
-                      checked={period === id}
-                      onChange={() => setPeriod(id)}
-                      className="sr-only"
-                    />
-                    {t.periods[id]}
-                    {off && <span className="text-xs font-normal">{t.discount.replace("{n}", off)}</span>}
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          {summary && (
-            <div className="mt-4 rounded-xl border border-brand-line bg-brand-soft/50 p-4 text-sm" aria-live="polite">
+          {SHOW_PRICE_SUMMARY && summary && (
+            <div className="mt-3 rounded-lg border border-brand-line bg-brand-soft/50 p-3 text-sm" aria-live="polite">
               <p className="font-semibold">{t.priceTitle}</p>
               <ul className="mt-2 space-y-1">
                 {summary.lines.map((l) => (
                   <li key={l.name} className="flex justify-between gap-4">
-                    <span>{l.name}</span>
-                    <span className="tabular-nums">{formatMnt(l.total)}</span>
+                    <span>{l.name} · {l.users} · {t.periods[l.period]}</span>
+                    <span className="tabular-nums">{l.total == null ? t.quoteTag : formatMnt(l.total)}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 flex justify-between gap-4 border-t border-line pt-2 text-base font-bold">
-                <span>
-                  {t.total} · {t.periods[period]}
-                </span>
-                <span className="tabular-nums">{formatMnt(summary.total)}</span>
-              </p>
+              {summary.total > 0 && summary.uniform && (
+                <p className="mt-2 flex justify-between gap-4 border-t border-line pt-2 text-base font-bold">
+                  <span>
+                    {t.total} · {t.periods[periodOf(chosenProducts[0].name)]}
+                  </span>
+                  <span className="tabular-nums">{formatMnt(summary.total)}</span>
+                </p>
+              )}
               {summary.saving > 0 && (
                 <p className="mt-1 flex justify-between gap-4 text-ok">
                   <span>{t.saving}</span>
                   <span className="tabular-nums">{formatMnt(summary.saving)}</span>
                 </p>
               )}
-              <p className="mt-2 text-xs text-muted">{t.priceNote}</p>
+              <p className="mt-2 text-xs text-muted">{summary.partial ? t.priceUnknown : t.priceNote}</p>
             </div>
           )}
 
-          <label className="mt-5 block text-sm font-medium">
+          <label className="mt-3 block text-sm font-medium">
             {t.message}
             <textarea
               name="message"
               defaultValue={v?.message}
-              rows={3}
+              rows={2}
               placeholder={t.messagePlaceholder}
               className={inputClass}
               aria-invalid={!!e.message}
@@ -346,7 +371,7 @@ export function ContractForm({ kind: requestKind, locale, t, errors, recaptchaSi
       <button
         type="submit"
         disabled={pending}
-        className="mt-6 w-full rounded-full bg-cta px-6 py-3 font-semibold text-white transition-colors hover:bg-cta-hover disabled:opacity-60"
+        className="mt-4 w-full rounded-full bg-cta px-6 py-2.5 font-semibold text-white transition-colors hover:bg-cta-hover disabled:opacity-60"
       >
         {pending ? t.submitting : t.submit}
       </button>

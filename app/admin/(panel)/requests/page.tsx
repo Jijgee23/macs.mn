@@ -48,7 +48,7 @@ async function QuoteList({ searchParams }: { searchParams: PageProps<"/admin/req
         status: <StatusBadge status={q.status} />,
       },
       detail: (
-        <RequestDetail kind="quote" item={q}>
+        <RequestDetail kind="quote" item={q} email={q.email} subject="MACS ERP — таны үнийн саналын хариу">
           <DetailSection title="Холбоо барих">
             <ContactLinks email={q.email} phone={q.phone} />
             <div className="mt-3">

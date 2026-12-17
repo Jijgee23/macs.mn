@@ -101,8 +101,13 @@ model ContractRequest {
   smsPhone          String        @default("")
   /// Product names from the site's product list (names, as in QuoteRequest.products)
   products          String[]
+  /// Users per system, same order as products; empty on older requests (then userCount applies to all)
+  productUsers      Int[]         @default([])
+  /// Billing period per system ("MONTH" | "QUARTER" | "YEAR"), same order as products; empty on older requests (then billingPeriod applies to all)
+  productPeriods    String[]      @default([])
+  /// Largest per-system user count (kept for lists and older requests)
   userCount         Int
-  /// "MONTH" | "QUARTER" | "YEAR": how often the customer pays
+  /// "MONTH" | "QUARTER" | "YEAR": the period of the first system (kept for lists and older requests)
   billingPeriod     String        @default("MONTH")
   /// Total per billing period in ₮ after discount, computed on the server; null when a price is hidden or not set
   totalPrice        Int?

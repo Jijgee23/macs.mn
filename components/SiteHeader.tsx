@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Menu } from "lucide-react";
+import { ChevronDown, Menu } from "lucide-react";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { Suspense } from "react";
@@ -14,11 +14,16 @@ export async function SiteHeader() {
     { href: "/#products", label: t.nav.products },
     { href: "/#modules", label: t.nav.modules },
     { href: "/medee", label: t.nav.news },
-    { href: "/gereenii-huselt", label: t.nav.contract },
-    { href: "/sungah-huselt", label: t.nav.renewal },
     { href: "/holboo-barih", label: t.nav.contact },
   ].map((item) => ({ ...item, href: localeHref(locale, item.href) }));
   const quoteHref = localeHref(locale, "/une-sanal");
+  /** Quote, contract and renewal requests share one dropdown. */
+  const requestsLabel = locale === "mn" ? "Хүсэлт" : "Requests";
+  const requests = [
+    { href: quoteHref, label: t.nav.quote },
+    { href: localeHref(locale, "/gereenii-huselt"), label: t.nav.contract },
+    { href: localeHref(locale, "/sungah-huselt"), label: t.nav.renewal },
+  ];
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-bg/80 backdrop-blur-xl">
@@ -34,6 +39,19 @@ export async function SiteHeader() {
               {item.label}
             </Link>
           ))}
+          <details className="group/req relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1 rounded-full px-3 py-1.5 whitespace-nowrap text-muted transition-colors hover:bg-soft hover:text-ink [&::-webkit-details-marker]:hidden">
+              {requestsLabel}
+              <ChevronDown className="size-3.5 transition-transform group-open/req:rotate-180" aria-hidden />
+            </summary>
+            <div className="absolute left-0 mt-2 w-56 rounded-2xl border border-line bg-surface p-2 shadow-pop">
+              {requests.map((item) => (
+                <Link key={item.href} href={item.href} className="block rounded-xl px-3 py-2 text-sm hover:bg-soft">
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </details>
           <a
             href={DOCS_URL}
             className="rounded-full px-3 py-1.5 whitespace-nowrap text-muted transition-colors hover:bg-soft hover:text-ink"
@@ -71,12 +89,12 @@ export async function SiteHeader() {
               <a href={DOCS_URL} className="block rounded-xl px-3 py-2 text-sm hover:bg-soft">
                 {t.nav.docs}
               </a>
-              <Link
-                href={quoteHref}
-                className="mt-1 block rounded-xl bg-cta px-3 py-2 text-center text-sm font-semibold text-white"
-              >
-                {t.nav.quote}
-              </Link>
+              <p className="mt-1 border-t border-line px-3 pt-2 pb-1 text-xs font-semibold text-muted">{requestsLabel}</p>
+              {requests.map((item) => (
+                <Link key={item.href} href={item.href} className="block rounded-xl px-3 py-2 text-sm hover:bg-soft">
+                  {item.label}
+                </Link>
+              ))}
             </nav>
           </details>
         </div>

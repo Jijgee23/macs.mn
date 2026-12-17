@@ -17,7 +17,7 @@ export async function ContractPageView({ kind }: { kind: RequestKind }) {
   return (
     <div className="relative">
       <div aria-hidden className="bg-dots absolute inset-x-0 top-0 h-80 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
-      <div className="container-wide relative grid gap-12 py-14 sm:py-20 lg:grid-cols-[1fr_1.5fr]">
+      <div className="container-wide relative grid gap-8 py-10 sm:py-12 lg:grid-cols-[1fr_2.4fr]">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <p className="text-sm font-semibold text-brand">{c.eyebrow}</p>
           <h1 className="mt-2 text-4xl font-bold tracking-[-0.03em] text-balance sm:text-5xl">{c.title}</h1>
@@ -65,6 +65,7 @@ export async function ContractPageView({ kind }: { kind: RequestKind }) {
             // A hidden price never reaches the browser: the form then shows no amounts for the product.
             .map((p) => ({
               name: p.name,
+              logo: p.logo,
               price: p.priceHidden ? 0 : p.price,
               quarterDiscount: p.quarterDiscount,
               yearDiscount: p.yearDiscount,

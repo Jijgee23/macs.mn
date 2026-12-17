@@ -5,6 +5,7 @@ import { updateRequest } from "@/app/admin/actions";
 import { telHref } from "@/content/common";
 import { adminInput } from "./styles";
 import { SubmitButton } from "./SubmitButton";
+import { ReplyForm } from "./ReplyForm";
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
   NEW: "Шинэ",
@@ -142,10 +143,16 @@ export function TwoLine({ main, sub }: { main: ReactNode; sub?: ReactNode }) {
 export function RequestDetail({
   kind,
   item,
+  email,
+  subject,
   children,
 }: {
   kind: "quote" | "contact" | "contract";
   item: Item;
+  /** Sender's address; the reply form is offered when the request type supports it. */
+  email?: string | null;
+  /** Default subject of the reply. */
+  subject?: string;
   children: ReactNode;
 }) {
   return (
@@ -156,6 +163,8 @@ export function RequestDetail({
       </p>
 
       {children}
+
+      <ReplyForm kind={kind} id={item.id} to={email ?? null} defaultSubject={subject ?? "MACS ERP — таны хүсэлтийн хариу"} />
 
       <form action={updateRequest} className="space-y-3 rounded-xl border border-line bg-soft p-4">
         <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">Боловсруулалт</h3>

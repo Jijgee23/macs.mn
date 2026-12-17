@@ -8,7 +8,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getSession, hashPassword, requireAdmin, safeNext, startSession, verifyPassword } from "@/lib/auth";
 import { CONTENT_TAG, fallbackContent, overlay } from "@/lib/content";
-import { notifySupportStatus, PRIMARY_NOTIFY_EMAIL } from "@/lib/mail";
+import { notifySupportStatus, PRIMARY_NOTIFY_EMAIL, sendAdminReply } from "@/lib/mail";
 import { contactInfoSchema, sectionSchemas, type SectionKey } from "@/content/schema";
 import { fieldLabels } from "@/content/admin-labels";
 import { parseContractTemplate } from "@/lib/contract-template";
@@ -244,6 +244,52 @@ export async function updateRequest(formData: FormData) {
     revalidatePath("/admin/messages");
   }
   revalidatePath("/admin");
+}
+
+const replySchema = z.object({
+  kind: z.enum(["quote", "contact", "contract"]),
+  id: z.string().min(1),
+  subject: z.string().trim().min(1, "Гарчиг оруулна уу").max(200),
+  body: z.string().trim().min(1, "Хариуны текст бичнэ үү").max(8000),
+});
+
+/** Emails the admin's reply to whoever sent the request, marks it as contacted and logs the reply in its note. */
+export async function replyToRequest(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = replySchema.safeParse({
+    kind: formData.get("kind"),
+    id: formData.get("id"),
+    subject: formData.get("subject") ?? "",
+    body: formData.get("body") ?? "",
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { kind, id, subject, body } = parsed.data;
+
+  const target =
+    kind === "quote"
+      ? await db.quoteRequest.findUnique({ where: { id }, select: { email: true, locale: true, note: true, status: true } })
+      : kind === "contract"
+        ? await db.contractRequest.findUnique({ where: { id }, select: { email: true, locale: true, note: true, status: true } })
+        : await db.contactMessage.findUnique({ where: { id }, select: { email: true, locale: true, note: true, status: true } });
+  if (!target) return { error: "Хүсэлт олдсонгүй" };
+  if (!target.email) return { error: "Илгээгч имэйл хаяг үлдээгээгүй байна" };
+
+  try {
+    await sendAdminReply({ to: target.email, locale: target.locale, subject, body });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Имэйл илгээж чадсангүй" };
+  }
+
+  const stamp = new Intl.DateTimeFormat("mn-MN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ulaanbaatar" }).format(new Date());
+  const data = {
+    status: target.status === "NEW" ? ("CONTACTED" as const) : target.status,
+    note: [target.note, `[${stamp}] Имэйл хариу илгээсэн: ${subject}`].filter(Boolean).join("\n").slice(0, 2000),
+  };
+  if (kind === "quote") await db.quoteRequest.update({ where: { id }, data });
+  else if (kind === "contract") await db.contractRequest.update({ where: { id }, data });
+  else await db.contactMessage.update({ where: { id }, data });
+  for (const path of ["/admin/requests", "/admin/contracts", "/admin/renewals", "/admin/messages", "/admin"]) revalidatePath(path);
+  return { ok: true };
 }
 
 const supportUpdateSchema = z.object({

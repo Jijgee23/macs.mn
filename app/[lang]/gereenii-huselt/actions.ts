@@ -11,7 +11,7 @@ export type ContractFormState = {
   error?: FormErrorCode;
   errors?: Partial<Record<ContractField | "products" | "logo", FormErrorCode[]>>;
   /** Echoed back so the form keeps what the visitor typed after React resets it. */
-  values?: Record<ContractField, string> & { products: string[] };
+  values?: Record<ContractField, string> & { products: string[]; productUsers: Record<string, string>; productPeriods: Record<string, string> };
 };
 
 /** Validates and stores the contract request, then emails the team and the visitor (lib/inquiries.ts). */
@@ -20,9 +20,17 @@ export async function submitContract(_prev: ContractFormState, formData: FormDat
   if (formData.get("website")) return { ok: true };
 
   const text = (key: string) => String(formData.get(key) ?? "");
+  const products = formData.getAll("products").map(String);
+  // Each chosen system has its own user count, posted as "users:<system name>".
+  const productUsers = Object.fromEntries(products.map((name) => [name, text(`users:${name}`).trim()]));
+  const productPeriods = Object.fromEntries(products.map((name) => [name, text(`period:${name}`)]));
+  const counts = Object.values(productUsers).map((n) => (/^\d{1,6}$/.test(n) ? Number(n) : 0));
   const values = {
     ...(Object.fromEntries(contractFields.map((f) => [f, text(f)])) as Record<ContractField, string>),
-    products: formData.getAll("products").map(String),
+    userCount: counts.length > 0 && counts.every((n) => n >= 1) ? String(Math.max(...counts)) : "",
+    products,
+    productUsers,
+    productPeriods,
   };
 
   const lang = text("lang");

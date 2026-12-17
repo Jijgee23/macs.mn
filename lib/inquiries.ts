@@ -17,7 +17,7 @@ import {
   type FormErrorCode,
 } from "@/content/common";
 import type { Locale } from "@/lib/locale";
-import { billingPeriods, periodTotalOf } from "@/lib/pricing";
+import { billingPeriods, periodTotal } from "@/lib/pricing";
 import sharp from "sharp";
 
 /**
@@ -89,6 +89,10 @@ const contractCommon = {
   email,
   products: z.array(z.string().trim().max(120)).max(30).catch([]),
   userCount,
+  /** Users per system, keyed by product name (validated against the chosen products in createContract). */
+  productUsers: z.record(z.string(), z.string()).catch({}),
+  /** Billing period per system, keyed by product name. */
+  productPeriods: z.record(z.string(), z.string()).catch({}),
   billingPeriod: z.enum(billingPeriods).catch("MONTH"),
   message: optionalText(2000),
 };
@@ -290,20 +294,37 @@ export async function createContract(
     const products = [...new Set(data.products)].filter((p) => allowed.has(p));
     if (products.length === 0) return { ok: false, errors: { products: ["required"] } };
 
+    // Every chosen system needs its own user count.
+    const { productUsers: usersByName, productPeriods: periodsByName, ...rest } = data;
+    const productUsers = products.map((name) => (/^\d{1,6}$/.test(usersByName[name]?.trim() ?? "") ? Number(usersByName[name]) : 0));
+    if (productUsers.some((n) => n < 1)) return { ok: false, errors: { userCount: ["invalidNumber"] } };
+
+    const productPeriods = products.map((name) => billingPeriods.find((b) => b === periodsByName[name]) ?? "MONTH");
+
     // The total is always computed here from the saved prices; null when any price is hidden or unset.
     const chosen = listed.filter((p) => products.includes(p.name));
-    const totalPrice = chosen.some((p) => p.priceHidden || p.price <= 0)
-      ? null
-      : periodTotalOf(chosen, data.userCount, data.billingPeriod);
+    // Amounts of different billing periods can't be added up, so the total needs one common period.
+    const sameBilling = productPeriods.every((b) => b === productPeriods[0]);
+    const totalPrice =
+      !sameBilling || chosen.some((p) => p.priceHidden || p.price <= 0)
+        ? null
+        : chosen.reduce((sum, p) => {
+            const i = products.indexOf(p.name);
+            return sum + periodTotal(p, productUsers[i], productPeriods[i]);
+          }, 0);
 
     if (ip && (await db.contractRequest.count({ where: { ip, createdAt: { gte: since() } } })) >= RATE_LIMIT_MAX) {
       return { ok: false, error: "rateLimited" };
     }
     const record = await db.contractRequest.create({
       data: {
-        ...data,
+        ...rest,
+        userCount: Math.max(...productUsers),
         kind,
         products,
+        productUsers,
+        productPeriods,
+        billingPeriod: productPeriods[0],
         totalPrice,
         locale,
         ip,

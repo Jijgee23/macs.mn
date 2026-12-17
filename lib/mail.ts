@@ -4,6 +4,7 @@ import type { ContactMessage, ContractRequest, QuoteRequest, SupportRequest, Sup
 import type { ContactTopic, QuoteProductId, SupportType, SupportUrgency } from "@/content/common";
 import { loadAllContent } from "@/lib/content";
 import { db } from "@/lib/db";
+import { periodTotal, type BillingPeriod } from "@/lib/pricing";
 import { isLocale, type Locale } from "@/lib/locale";
 import { renderHtml, renderText, type MailModel } from "@/lib/mail-template";
 import type { ContractTemplateSettings } from "@/lib/contract-template";
@@ -60,6 +61,7 @@ export const mailCopy = {
     billingPeriod: "Төлбөрийн хугацаа",
     periods: { MONTH: "Сараар", QUARTER: "Улирлаар", YEAR: "Жилээр" } as Record<string, string>,
     totalPrice: "Төлөх дүн",
+    quoteNeeded: "Үнийн санал авах",
     logoAttached: "Лого хавсаргасан (админаас харна)",
     address: "Хаяг",
     userCount: "Хэрэглэгчийн тоо",
@@ -115,6 +117,7 @@ export const mailCopy = {
     billingPeriod: "Billing period",
     periods: { MONTH: "Monthly", QUARTER: "Quarterly", YEAR: "Yearly" } as Record<string, string>,
     totalPrice: "Amount due",
+    quoteNeeded: "Quote on request",
     logoAttached: "Logo attached (see the admin)",
     address: "Address",
     userCount: "Number of users",
@@ -301,6 +304,15 @@ export async function notifyNewContract(contract: ContractRequest & { logo?: { i
     [`${last} ${first}`, position, phone, mail].filter(Boolean).join(", ");
   const isPerson = contract.applicantType === "PERSON";
   const hasLogo = contract.logo !== undefined ? !!contract.logo : (await db.contractLogo.count({ where: { requestId: contract.id } })) > 0;
+  // One price line per chosen system: its amount for the chosen period, or a quote note when it has no visible price.
+  const listed = (await loadAllContent()).content[locale].products.items;
+  const perSystem = contract.products.map((name, i) => {
+    const users = contract.productUsers[i] ?? contract.userCount;
+    const period = contract.productPeriods[i] ?? contract.billingPeriod;
+    const item = listed.find((p) => p.name === name);
+    const amount = item && !item.priceHidden && item.price > 0 ? periodTotal(item, users, period as BillingPeriod) : null;
+    return { label: `${name} · ${users} · ${c.periods[period] ?? period}`, value: amount == null ? c.quoteNeeded : `${amount.toLocaleString("en-US").replace(/,/g, " ")}₮` };
+  });
   const model: MailModel = {
     ...baseModel(locale, kindLabel, label),
     fields: [
@@ -320,8 +332,7 @@ export async function notifyNewContract(contract: ContractRequest & { logo?: { i
       { label: c.phone, value: contract.phone },
       { label: c.email, value: contract.email },
       { label: c.products, value: contract.products.join(", ") },
-      { label: c.userCount, value: String(contract.userCount) },
-      { label: c.billingPeriod, value: c.periods[contract.billingPeriod] ?? contract.billingPeriod },
+      ...perSystem,
       ...(contract.totalPrice != null
         ? [{ label: c.totalPrice, value: `${contract.totalPrice.toLocaleString("en-US").replace(/,/g, " ")}₮` }]
         : []),
@@ -367,8 +378,8 @@ export async function sendRenewalContractForm(contract: ContractRequest, setting
     ["Мессеж хүлээн авах утас", contract.smsPhone || "—"],
     ["Үйлчилгээ", contract.products.join(", ")],
     ["Сунгах хугацаа", "Эхлэх огноо: ____________ · Дуусах огноо: ____________"],
-    ["Хэрэглэгчийн тоо", String(contract.userCount)],
-    ["Төлбөрийн хугацаа", period],
+    ["Хэрэглэгчийн тоо", contract.products.map((n, i) => `${n}: ${contract.productUsers[i] ?? contract.userCount}`).join(", ")],
+    ["Төлбөрийн хугацаа", contract.products.map((n, i) => `${n}: ${({ MONTH: "Сараар", QUARTER: "Улирлаар", YEAR: "Жилээр" } as Record<string, string>)[contract.productPeriods[i] ?? contract.billingPeriod] ?? ""}`).join(", ")],
     ["Нэг хугацаанд төлөх дүн", contract.totalPrice == null ? "Үнийн санал шаардлагатай" : `${contract.totalPrice.toLocaleString("mn-MN")} ₮`],
   ];
   const requestNote = contract.message ? `<p style="margin-top:12px;font-size:11px;line-height:1.5"><strong>Нэмэлт тайлбар:</strong> ${e(contract.message).replace(/\n/g, "<br>")}</p>` : "";
@@ -445,4 +456,34 @@ export async function notifySupportStatus(req: SupportRequest) {
     message: req.reply ? { label: c.statusReply, value: req.reply } : { label: c.message, value: req.message },
   };
   await notifyCustomer(`support status ${req.id}`, `${c.statusTitle(status)} · #${shortId(req.id)} · MACS ERP`, model, req.emails);
+}
+
+/**
+ * An admin's own reply to a request, emailed to the person who sent it (Reply-To contact@).
+ * Unlike the automatic notifications this throws, so the admin sees when it could not be sent.
+ */
+export async function sendAdminReply({ to, locale: rawLocale, subject, body }: { to: string; locale: string; subject: string; body: string }) {
+  const mailer = transport();
+  if (!mailer) throw new Error("Имэйл серверийн тохиргоо байхгүй байна");
+  const dev = process.env.NODE_ENV === "production" ? null : (process.env.DEV_MAIL_TO ?? "").split(/[\s,;]+/).filter(Boolean);
+  const recipients = dev?.length ? dev : process.env.NODE_ENV === "production" ? [to] : [];
+  if (!recipients.length) throw new Error("Хөгжүүлэлтийн имэйл хаяг тохируулаагүй байна");
+  const locale = localeOf(rawLocale);
+  const label = await inquiryLabels(locale);
+  const model: MailModel = {
+    ...baseModel(locale, "MACS ERP", label),
+    title: subject,
+    intro: body,
+    sectionTitle: "",
+    fields: [],
+    footnote: "",
+  };
+  await mailer.sendMail({
+    from: process.env.SMTP_FROM ?? process.env.SMTP_USER,
+    to: recipients,
+    replyTo: primaryEmails(),
+    subject: `${dev ? "[DEV] " : ""}${subject}`,
+    text: renderText(model),
+    html: renderHtml(model),
+  });
 }
