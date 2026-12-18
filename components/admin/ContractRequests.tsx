@@ -19,7 +19,7 @@ import {
 } from "@/components/admin/Requests";
 import { DataTable, type TableRow } from "@/components/admin/DataTable";
 import { ContractDocPanel } from "@/components/admin/ContractDocPanel";
-import { CONTRACT_DOC_FIELDS } from "@/lib/contract-doc-fields";
+import { docFieldsFor } from "@/lib/contract-doc-fields";
 import { contractValues, savedDraft } from "@/lib/contract-docx";
 import { loadAllContent } from "@/lib/content";
 
@@ -70,15 +70,15 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
   const history = await loadEmailHistory("contract", contracts.map((c) => c.id));
   const listed = content.mn.products.items;
   /** Values the contract template can take from a request; the rest are left for staff to fill in. */
-  /** Price data for re-pricing in the preview: only when the request has a single, visibly priced system. */
-  const docPricing = (c: (typeof contracts)[number]) => {
-    const item = c.products.length === 1 ? listed.find((p) => p.name === c.products[0]) : undefined;
-    return item && !item.priceHidden && item.price > 0 ? { price: item.price, quarterDiscount: item.quarterDiscount, yearDiscount: item.yearDiscount } : null;
-  };
-  const docDefaults = (c: (typeof contracts)[number]) => {
-    const auto = contractValues(c, listed);
-    return Object.fromEntries(CONTRACT_DOC_FIELDS.map((f) => [f.key, auto[f.key] ?? ""]));
-  };
+  /** Price data per system for re-pricing in the preview (null where the price is hidden or not set). */
+  const docPricing = (c: (typeof contracts)[number]) =>
+    c.products.map((name) => {
+      const item = listed.find((p) => p.name === name);
+      return item && !item.priceHidden && item.price > 0 ? { price: item.price, quarterDiscount: item.quarterDiscount, yearDiscount: item.yearDiscount } : null;
+    });
+  /** Everything the contract template takes from a request (the rest is left for staff to fill in). */
+  const docDefaults = (c: (typeof contracts)[number]) =>
+    Object.fromEntries(Object.entries(contractValues(c, listed)).filter(([key]) => !key.startsWith("__")));
 
   const rows: TableRow[] = contracts.map((c) => {
     const person = c.applicantType === "PERSON";
@@ -105,7 +105,7 @@ async function ContractList({ kind, basePath, searchParams }: { kind: "NEW" | "R
       },
       detail: (
         <RequestDetail kind="contract" item={c} history={history.get(c.id)} email={c.email} subject={kind === "RENEWAL" ? "MACS ERP — гэрээ сунгах хүсэлтийн хариу" : "MACS ERP — гэрээний хүсэлтийн хариу"}>
-          <ContractDocPanel id={c.id} email={c.email} defaults={docDefaults(c)} saved={drafts.get(c.id) ?? null} pricing={docPricing(c)} />
+          <ContractDocPanel id={c.id} email={c.email} defaults={docDefaults(c)} saved={drafts.get(c.id) ?? null} pricing={docPricing(c)} fields={docFieldsFor(c.kind === "RENEWAL" ? "RENEWAL" : "NEW")} />
           <DetailSection title={person ? "Хувь хүн" : "Компани"}>
             <DetailList
               rows={[

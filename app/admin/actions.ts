@@ -13,8 +13,9 @@ import { contactInfoSchema, sectionSchemas, type SectionKey } from "@/content/sc
 import { fieldLabels } from "@/content/admin-labels";
 import { logSentEmail } from "@/lib/sent-emails";
 import { sendContractDocument } from "@/lib/mail";
+import type { PreviewPage } from "@/lib/contract-doc-fields";
 import { buildContractDocx, contractFor, contractPreviewHtml, contractTitle } from "@/lib/contract-docx";
-import { CONTRACT_DOC_FIELDS } from "@/lib/contract-doc-fields";
+import { isDocKey } from "@/lib/contract-doc-fields";
 
 /* ---------- Session ---------- */
 
@@ -183,10 +184,10 @@ export async function saveContractTemplate(_prev: FormState, formData: FormData)
 
 /* ---------- Contract document (Word) ---------- */
 
-const docValues = z.record(z.string(), z.string().max(300)).transform((v) => Object.fromEntries(CONTRACT_DOC_FIELDS.map((f) => [f.key, v[f.key] ?? ""])));
+const docValues = z.record(z.string(), z.string().max(300)).transform((v) => Object.fromEntries(Object.entries(v).filter(([k]) => isDocKey(k))));
 
 /** HTML preview of the contract with the staff's edits; `open` lists the placeholders still empty. */
-export async function previewContractDoc(id: string, values: Record<string, string>): Promise<{ html?: string; open?: string[]; error?: string }> {
+export async function previewContractDoc(id: string, values: Record<string, string>): Promise<{ html?: string; open?: string[]; page?: PreviewPage; error?: string }> {
   await requireAdmin();
   const edited = docValues.safeParse(values);
   const found = edited.success ? await contractFor(id, edited.data) : null;
